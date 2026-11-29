@@ -162,6 +162,63 @@ For an eligible stage:
 - **Effect targets are carry names, not values.** Two different carries can hold the same path at runtime and still be treated as disjoint. The "disjoint" lowering test is an example: its `prep` tool returns `'out.txt'` for both `path_a` and `path_b`, so both writes go to the same file, yet the stage is lowered as parallel.
 - **The defaults are not "unknown = top".** A COMPUTE node, or a custom tool with no declared `effects`, defaults to `pure` even when its body writes files or runs commands.
 
+### 2026-11-29: Review of `10e275a` against the proposal (Vinay)
+
+**Verdict.** The effect analysis catches the conflicts it is told about, and the parallel lowering gives a real 2× speedup where it applies. But the lowering produces wrong programs in two ways, the analysis lets undeclared writes through, and none of the measurement work has started. It isn't ready to merge.
+
+**How this was checked.** Each probe is a small AG-IR, compiled with the branch compiler (with the local `ckeys` fix applied) and then run. The steps sleep 2 s. In the race probes, each step does a read-modify-write on a shared JSON file, so any race shows up as a lost update. Model steps ran against a `MockLLM` subclass that sleeps 2 s per call. Sequential baselines are the same IR with both steps marked `proc:exec`, which forces serialization.
+
+| Probe | What it tests | Analysis result | Parallel lowering | Runtime result |
+|---|---|---|---|---|
+| `p2` | Two ACT steps, both declaring `fs:write(ledger)` | serialized ✅ | no | — |
+| `p4` | Two ACT steps writing one file, nothing declared | serialized ✅ (default `fs:write(*)`) | no | — |
+| `p3` | Two COMPUTE steps writing one file, nothing declared | **parallel ❌** (default `pure`) | no, because they write carries | — |
+| `p5` | `fs:write(path)` through carries `path_a`/`path_b` that hold the same path | **parallel ❌** (aliasing by name) | no, because they write carries | — |
+| `p6` | Two pure code steps that write no carry | parallel ✅ | yes | **2.10 s vs 4.07 s sequential** |
+| `p7` | Two independent model steps | parallel ✅ | yes | **2.03–2.14 s (5 runs) vs 4.04–4.06 s**; values land in the right carries |
+| `p8` | Like `p3`, but the steps write no carry | **parallel ❌** | yes | **lost update**: the ledger holds only `{"B": …}` |
+| `p9` | Like `p5`, but the steps write no carry | **parallel ❌** | yes | both steps wrote **`artifact.out`**, which was left as corrupt JSON `{"B": …}}` |
+
+In `p7` the model replies sometimes come back swapped between the two carries. This comes from the test setup, not the compiler: both concurrent calls take from one shared, prompt-blind mock queue.
+
+**Progress against the proposal**
+
+| Step | Status | Notes |
+|---|---|---|
+| 1. Infer effects statically | **Partial** | Effects are only declared, either by the authoring model or in a table for 8 built-in tools. Nothing reads Python code or shell commands. "Unknown = top" holds only for ACT and OBSERVE steps; undeclared COMPUTE steps and custom code tools default to `pure`. `env:*` effects and idempotence are in the grammar, but nothing produces them. |
+| 2. Add effect edges | **Done, with a hole** | Conflicts become dependence edges within each linear chain. Targets are compared by carry name, not by runtime value. |
+| 3. Schedule into stages | **Done** | Reuses the existing `_pack_stages`, which now sees the effect edges. |
+| 4. Lower to Jac | **Partial, and incorrect** | `flow`/`wait` stages, only for model steps and for code steps that write no carry. The parallel map (DLP) isn't started. PARALLEL isolation is cosmetic. |
+| 5. Validate and measure | **Not started** | No tracer check, benchmark, random-order runs or ablation. There's no switch to turn effects off, which the carries-only ablation needs. |
+
+**Findings, most serious first**
+
+1. **The stage lowering drops each step's extra code.** `_stage_call_info` rebuilds only the call expression. The head's normal code is replaced entirely, and `_stage_done` switches off the followers' code. Any per-step lowering beyond the call (`_apply_edits`, output casting and validation, guards) is lost.
+   - Evidence: "an edit source is matched by name overlap" passes on `main` and fails on the branch.
+2. **The stage lowering creates a file collision the analysis can't see.**
+   - For a step with no write carry, the stage binds the tool's path argument with the default write target `"artifact"`. So every such step writes `artifact.out`. The sequential lowering uses a per-step name (`path_b.out`).
+   - Evidence: `p9`.
+3. **Undeclared code counts as `pure`, which is unsound.**
+   - This is exactly the race the proposal promised to prevent.
+   - Evidence: `p8`.
+4. **Effect targets alias by carry name.** Two carries holding the same path are treated as disjoint.
+   - The commit's own "disjoint writes" test is an example: its `prep` tool returns `'out.txt'` for both paths.
+   - Evidence: `p5` and `p9`.
+5. **The commit doesn't build as committed.**
+   - `compiler.jac` doesn't compile without the local `ckeys` fix.
+   - Both new lowering tests error, because their IRs have no `types:` section.
+   - The "disjoint writes" lowering test can't pass even once that is fixed: code steps that write a carry are never eligible for the parallel lowering.
+6. **PARALLEL `private_write`/`worktree` isolation is cosmetic.** The sibling creates `.sigil_par_<i>` and adds `[isolated workdir: …]` to its task text. It never changes directory, so the worker's tools still share the working directory.
+7. **Risk, not verified yet.** An undeclared ACT step defaults to `fs:write(*)`. A PARALLEL with ACT steps in two or more branches and no isolation therefore now raises a hard G6_PAR issue. Existing skills that compiled before may now fail. Test this on real skills.
+
+What does work: the 5 analysis unit tests pass, and both `p2` and `p4` serialize correctly. The lowering is a genuine speedup (`p6`, `p7`), but its reach is narrow: code steps that write a result carry, which is most code steps, are never parallelized.
+
+**Suggested order of fixes**
+1. **Correctness of the lowering.** Only parallelize a step whose normal generated code is a single call, or run each step's full normal code inside the stage. Bind output paths the same way the sequential lowering does.
+2. **Unknown = top.** Undeclared code tools should conflict with everything. Then add inference from Python ASTs and shell strings, which is proposal step 1.
+3. **Aliasing.** When conflicting targets are different carries, emit a runtime check that falls back to sequential if the actual values are equal.
+4. **Measurement.** Add a switch for carries-only vs carries + effects, then build the harness: wall-clock time, 5+ runs, random stage orders, and checking that outputs and files match the sequential run. After that, add the parallel map.
+
 ## Files touched so far
 
 | Area | Files |
