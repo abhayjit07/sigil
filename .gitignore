@@ -260,3 +260,6 @@ examples/csv-clean/cleaned.csv
 # launcher lives in npm/bin, which the generic bin/ rule above would hide.
 npm/install.sh
 !npm/bin/
+
+.DS_Store
+**/.DS_Store

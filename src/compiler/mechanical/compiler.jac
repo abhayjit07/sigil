@@ -2436,7 +2436,7 @@ def _stage_call_info(n: dict[str, any], ir: any, carries: dict[str, any], types:
     ntype = str(n.get("type") or "");
     reads = _list(n.get("reads"));
     writes = _list(n.get("writes"));
-    ckeys = set(carries.keys());
+    ckeys: set[str] = set(carries.keys());
     if len(writes) > 1 { return {}; }
     if ("script" in reads) or ("script" in writes) { return {}; }
     # Require all carry reads to be scalar (str/int/float/bool) so Jac >=0.37
