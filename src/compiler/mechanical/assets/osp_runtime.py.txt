@@ -1171,6 +1171,9 @@ def _install_think_hook():
         mode = os.environ.get("SIGIL_THINK", "").strip().lower()
         if not mode:
             return kw
+        # this thread is inside an empty-answer retry (_nothink_push)
+        if getattr(globals().get("_NOTHINK_TLS"), "depth", 0) > 0:
+            mode = "false"
         m = str(kw.get("model", "")).lower()
         if any(f in m for f in fam) and "think" not in kw and "reasoning_effort" not in kw:
             if mode in ("false", "no", "none"):
@@ -1192,21 +1195,79 @@ def _install_think_hook():
     return mode
 _SIGIL_THINK = _install_think_hook()
 
-_NOTHINK_STACK = []
+_NOTHINK_TLS = __import__("threading").local()
 
 def _nothink_push():
     # a str slot that came back EMPTY under a reasoning mode is retried once without
     # thinking: glm-5.2 at reasoning_effort=low returned "" for a whole solver script
     # (exam-block: an empty model file -> "no JSON payload"), think=False returned it
-    _NOTHINK_STACK.append(os.environ.get("SIGIL_THINK"))
-    os.environ["SIGIL_THINK"] = "false"
+    # THREAD-LOCAL, read by the think hook above: ILP stage members run their model
+    # calls concurrently on the flow pool, and the old process-wide
+    # os.environ["SIGIL_THINK"]="false" turned thinking off for every sibling call
+    # in flight (and interleaved push/push/pop/pop left it stuck at "false").
+    _NOTHINK_TLS.depth = getattr(_NOTHINK_TLS, "depth", 0) + 1
 
 def _nothink_pop():
-    prev = _NOTHINK_STACK.pop() if _NOTHINK_STACK else None
-    if prev is None:
-        os.environ.pop("SIGIL_THINK", None)
-    else:
-        os.environ["SIGIL_THINK"] = prev
+    _NOTHINK_TLS.depth = max(0, getattr(_NOTHINK_TLS, "depth", 0) - 1)
+
+# ---- ILP stages (compiler.jac): runtime alias guard + launch order ----------
+def _ilp_note(event, detail=""):
+    # one AGIR_PROGRESS line per guard decision, so a run shows whether a stage
+    # actually ran in parallel (the effects benchmark reads these)
+    import os, json, time
+    p = os.environ.get("AGIR_PROGRESS", "")
+    if not p:
+        return
+    try:
+        with open(p, "a") as f:
+            f.write(json.dumps({"ilp": event, "detail": str(detail)[:200], "t": time.time()}) + "\n")
+    except Exception:
+        pass
+
+def _ilp_same(kind, a, b):
+    # may two effect targets name ONE resource at run time? fs: the same real
+    # path, or one inside the other (a dir and a file in it); carry: the same
+    # object; anything else: the same string. Empty/None is unknown -> same.
+    import os
+    if a is None or b is None:
+        return True
+    if kind == "carry":
+        return a is b
+    sa, sb = str(a).strip(), str(b).strip()
+    if not sa or not sb:
+        return True
+    if kind == "fs":
+        try:
+            ra, rb = os.path.realpath(sa), os.path.realpath(sb)
+        except Exception:
+            return True
+        if ra == rb:
+            return True
+        return ra.startswith(rb.rstrip(os.sep) + os.sep) or rb.startswith(ra.rstrip(os.sep) + os.sep)
+    return sa == sb
+
+def _ilp_distinct(pairs):
+    # True when no guarded pair aliases: the stage may run on the flow pool.
+    # False sends the stage down its sequential path (same bodies, one by one).
+    try:
+        for kind, a, b in pairs:
+            if _ilp_same(kind, a, b):
+                _ilp_note("serialized", "%s targets alias: %s" % (kind, str(a)))
+                return False
+        _ilp_note("parallel", "%d guarded pair(s) distinct" % len(pairs))
+        return True
+    except Exception:
+        return False
+
+def _ilp_order(fns):
+    # SIGIL_ILP_SHUFFLE=1 launches (or, on the sequential path, runs) a stage's
+    # steps in a random order: the order-independence check of the effects
+    # benchmark (experiments/effects). Default: authored order.
+    import os, random
+    fns = list(fns)
+    if os.environ.get("SIGIL_ILP_SHUFFLE", "") in ("1", "true", "yes"):
+        random.shuffle(fns)
+    return fns
 
 
 def _task_file_path_for(param, task):

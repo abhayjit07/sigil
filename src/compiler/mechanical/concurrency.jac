@@ -21,15 +21,35 @@ extract_concurrency(ir) -> {
                                   read-shared/write-isolated is the law, A.6)
   "dlp":           [str]          list-typed carry feeding one tool-backed
                                   code node: an item-parallel map candidate
+  "stage_guards":  {head: [[u, v, kind, u_target, u_param, v_target, v_param]]}
+                                  pairs in a stage whose effects touch the same
+                                  KIND of resource through targets with
+                                  DIFFERENT names: statically they may still
+                                  alias (two carries holding one path), so the
+                                  lowering checks the runtime values before it
+                                  runs the stage in parallel (compiler.jac)
 }
+
+Dependences inside a chain (all three make an edge u -> v, so u and v never
+share a stage):
+  * carries, RAW/WAR/WAW: v reads what u writes, writes what u reads, or
+    writes what u writes. Upstream only had RAW, through a last-writer
+    producer map; once a stage's bodies run on threads a WAR or WAW pair races.
+  * effects: declared (`effects:` on the node or its tool), else INFERRED from
+    the tool's code (effects.jac), else top. Unknown is top (`proc:exec`), never
+    `pure` — an undeclared code step that rewrote a shared file used to be
+    packed with its twin and lose an update (review probe p8).
+SIGIL_EFFECTS=0 is the carries-only ablation: effect edges and guards off.
 
 Deterministic, judgment-free — it belongs to the MECHANICAL half. The ai gate
 (G6_PAR) wraps it; lowering stages to `flow`/`wait` is the natural next step (the
 generated modules' PARALLEL lowering already uses that mechanism).
 """
 
+import os;
 import from src.sigil_ais { canonical_opcode }
 import from .toolib { BUILTINS }
+import from .effects { infer_effects_explained }
 
 # control-flow node types that end a linear chain (a BRANCH fans out to
 # EXCLUSIVE alternatives — never a parallel stage; PARALLEL is already parallel)
@@ -162,9 +182,16 @@ def _builtin_backed(name: str, tm: dict[str, any]) -> dict[str, any] {
     return merged;
 }
 
+# Resolve a node's tool in the SAME order as the lowering (compiler.jac
+# `_node_tool`): `tool:` (a list collapses to its first entry), then a tool whose
+# `serves` lists the node, then a tool named after the node. Missing the last
+# rung read a bodied `aggregate` tool for node `aggregate` as no tool at all, so
+# a COMPUTE that rewrote a shared file was classified pure (code review).
 def _node_tool_meta(n: any, ir: any) -> dict[str, any] {
     nid = str(_dct(n).get("id", ""));
-    tname = str(_dct(n).get("tool", "")).strip();
+    traw = _dct(n).get("tool", "");
+    if isinstance(traw, list) { traw = traw[0] if traw else ""; }
+    tname = str(traw or "").strip();
     tools = _dct(_dct(ir).get("tools"));
     if tname and (tname in tools) {
         return _builtin_backed(tname, _dct(tools.get(tname)));
@@ -173,56 +200,102 @@ def _node_tool_meta(n: any, ir: any) -> dict[str, any] {
         tm = _dct(kv[1]);
         if nid in _slist(tm.get("serves")) { return _builtin_backed(str(kv[0]), tm); }
     }
+    if nid and (nid in tools) {
+        return _builtin_backed(nid, _dct(tools.get(nid)));
+    }
     if tname and (tname in BUILTINS) {
         return _dct(BUILTINS.get(tname));
     }
     return {};
 }
 
+def _eff(kind: str, mode: str, target: str, src: str, param: str = "", why: str = "") -> dict[str, str] {
+    return {"kind": kind, "mode": mode, "target": target, "src": src, "param": param, "why": why};
+}
+
+def _bound_effects(raw: list[str], pnames: list[str], reads: list[any], src: str) -> list[dict[str, str]] {
+    # tool-level effects name the tool's PARAMETERS; bind each to the carry the
+    # node passes for it. `param` keeps the parameter name: the lowering resolves
+    # it to the exact argument expression it emits (compiler.jac _bind_arg_list),
+    # which is what a runtime alias guard must compare.
+    bound: list[dict[str, str]] = [];
+    for te in raw {
+        pe = _parse_effect(te);
+        tgt0 = str(pe["target"]);
+        pe["target"] = _bind_effect_target(tgt0, pnames, reads);
+        pe["src"] = src;
+        pe["param"] = tgt0 if (tgt0 in pnames) else "";
+        # the single-read heuristic in _bind_effect_target GUESSED a carry (it may
+        # be the content, not the path): no runtime value to compare -> "?"
+        # makes the lowering keep a guarded stage sequential
+        if (not pe["param"]) and (pe["target"] != tgt0) { pe["param"] = "?"; }
+        pe["why"] = "";
+        bound.append(pe);
+    }
+    return bound;
+}
+
 def _node_effects(n: any, ir: any) -> list[dict[str, str]] {
     raw_effs = _slist(_dct(n).get("effects"));
-    if raw_effs {
-        return [_parse_effect(e) for e in raw_effs];
-    }
     tmeta = _node_tool_meta(n, ir);
     tool_effs = _slist(tmeta.get("effects"));
     reads = _slist(_dct(n).get("reads"));
+    pnames = _sig_params(str(tmeta.get("sig", "")));
+    if raw_effs {
+        # node-level effects name the same things tool-level ones do (the
+        # author_direct prompt suggests `fs:write(out)` on the node): bind them
+        # through the node's tool signature, or two nodes declaring
+        # fs:write(out) / fs:write(path) compared the NAMES as literals
+        return _bound_effects(raw_effs, pnames, reads, "declared");
+    }
     if tool_effs {
-        pnames = _sig_params(str(tmeta.get("sig", "")));
-        bound: list[dict[str, str]] = [];
-        for te in tool_effs {
-            pe = _parse_effect(te);
-            pe["target"] = _bind_effect_target(pe["target"], pnames, reads);
-            bound.append(pe);
-        }
-        return bound;
+        return _bound_effects(tool_effs, pnames, reads, "declared");
     }
     nt = _ntype(n);
     if nt in ["SELECT", "EXTRACT", "MUTATE", "GENERATE", "DELEGATE"] {
         au = _dct(_dct(n).get("autonomy"));
         if _slist(au.get("tools")) {
-            return [{"kind": "proc", "mode": "exec", "target": "*"}];
+            return [_eff("proc", "exec", "*", "default", "", "model step drives tools")];
         }
-        return [{"kind": "pure", "mode": "none", "target": ""}];
+        return [_eff("pure", "none", "", "default")];
+    }
+    # code to read: the tool's body/command, else a node-level inline body
+    code_meta: dict[str, any] = {};
+    if str(tmeta.get("body") or "").strip() or str(tmeta.get("command") or "").strip() {
+        code_meta = tmeta;
+    } elif str(_dct(n).get("body") or "").strip() {
+        code_meta = {"body": str(_dct(n).get("body")), "sig": ""};
+    }
+    if code_meta {
+        inf = infer_effects_explained(code_meta);
+        if inf.get("effects") is None {
+            # UNKNOWN is top: conflicts with every other step (proposal step 1)
+            return [_eff("proc", "exec", "*", "default", "", str(inf.get("why") or "unknown code"))];
+        }
+        effs_i = _bound_effects(_slist(inf.get("effects")), pnames, reads, "inferred");
+        return effs_i if effs_i else [_eff("pure", "none", "", "inferred")];
     }
     if nt == "COMPUTE" {
-        return [{"kind": "pure", "mode": "none", "target": ""}];
+        # nothing runs but the lowering's own carry plumbing
+        return [_eff("pure", "none", "", "default")];
     }
     if nt == "OBSERVE" {
         surf = str(tmeta.get("surface", "")).upper();
         if "NET" in surf {
-            return [{"kind": "net", "mode": "read", "target": "*"}];
+            return [_eff("net", "read", "*", "default")];
         }
-        return [{"kind": "fs", "mode": "read", "target": "*"}];
+        return [_eff("fs", "read", "*", "default")];
     }
     if nt == "ACT" {
         surf = str(tmeta.get("surface", "")).upper();
         if surf.startswith("OBSERVE") {
-            return [{"kind": "fs", "mode": "read", "target": "*"}];
+            return [_eff("fs", "read", "*", "default")];
         }
-        return [{"kind": "fs", "mode": "write", "target": "*"}];
+        # a tool-less ACT writes a file named from the task (_outname): two of
+        # them can land on the same deliverable
+        return [_eff("fs", "write", "*", "default")];
     }
-    return [{"kind": "pure", "mode": "none", "target": ""}];
+    return [_eff("pure", "none", "", "default")];
 }
 
 def _targets_alias(t1: str, t2: str) -> bool {
@@ -240,17 +313,83 @@ def _effect_pair_conflicts(e1: dict[str, str], e2: dict[str, str]) -> bool {
     return _targets_alias(e1["target"], e2["target"]);
 }
 
+def _concrete(t: str) -> bool {
+    return bool(t) and (t != "*");
+}
+
+def _guard_pair(e1: dict[str, str], e2: dict[str, str]) -> bool {
+    # same kind of resource, at least one write, both targets named but with
+    # DIFFERENT names: no static edge, but the names may hold one value at run
+    # time (review probe p5: path_a and path_b both held the ledger's path)
+    k1 = e1["kind"];
+    if (k1 != e2["kind"]) or (k1 in ["pure", "proc"]) { return False; }
+    if (e1["mode"] == "read") and (e2["mode"] == "read") { return False; }
+    t1 = str(e1["target"]);
+    t2 = str(e2["target"]);
+    return _concrete(t1) and _concrete(t2) and (t1 != t2);
+}
+
+def _proven(e1: dict[str, str], e2: dict[str, str]) -> bool {
+    # a conflict we can stand behind as a HARD gate issue: both sides declared or
+    # inferred (not a default), same kind, and the same concrete target. proc and
+    # `*` conflicts are only "cannot prove independent".
+    if (str(e1.get("src")) == "default") or (str(e2.get("src")) == "default") { return False; }
+    if (e1["kind"] == "proc") or (e2["kind"] == "proc") { return False; }
+    return _concrete(str(e1["target"])) and (str(e1["target"]) == str(e2["target"]));
+}
+
+def _eff_str(e: dict[str, str]) -> str {
+    s = e["kind"] + ":" + e["mode"] + ("(" + e["target"] + ")" if e["target"] else "");
+    if str(e.get("why") or "") { s = s + " [" + str(e["why"]) + "]"; }
+    return s;
+}
+
+def _conflict_pair(effs1: list[dict[str, str]], effs2: list[dict[str, str]]) -> list[any] {
+    # the first conflicting pair, preferring a proven one
+    first: list[any] = [];
+    for e1 in effs1 {
+        for e2 in effs2 {
+            if _effect_pair_conflicts(e1, e2) {
+                if _proven(e1, e2) { return [e1, e2]; }
+                if not first { first = [e1, e2]; }
+            }
+        }
+    }
+    return first;
+}
+
 def _effects_conflict(effs1: list[dict[str, str]], effs2: list[dict[str, str]]) -> str {
     for e1 in effs1 {
         for e2 in effs2 {
             if _effect_pair_conflicts(e1, e2) {
-                s1 = e1["kind"] + ":" + e1["mode"] + ("(" + e1["target"] + ")" if e1["target"] else "");
-                s2 = e2["kind"] + ":" + e2["mode"] + ("(" + e2["target"] + ")" if e2["target"] else "");
-                return s1 + " vs " + s2;
+                return _eff_str(e1) + " vs " + _eff_str(e2);
             }
         }
     }
     return "";
+}
+
+glob _SCALAR_TYPES: list[str] = ["str", "int", "float", "bool"];
+
+def _mutated_carries(n: any, effs: list[dict[str, str]], carries: dict[str, any]) -> list[str] {
+    # carries a step may change IN PLACE without listing them in `writes`: an
+    # inferred `carry:write(c)`, and — for code we could not read (top) — every
+    # mutable carry it is handed. A str/int/float/bool carry cannot be mutated.
+    out: list[str] = [];
+    top = False;
+    for e in effs {
+        if (e["kind"] == "carry") and (e["mode"] != "read") and _concrete(str(e["target"])) {
+            out.append(str(e["target"]));
+        }
+        if (e["kind"] == "proc") and (str(e.get("src")) == "default") { top = True; }
+    }
+    if top {
+        for r in _slist(_dct(n).get("reads")) {
+            ty = str(_dct(carries.get(r)).get("type") or "").strip();
+            if (r != "task") and (ty not in _SCALAR_TYPES) and (r not in out) { out.append(r); }
+        }
+    }
+    return out;
 }
 
 def _trans_deps(nid: str, deps: dict[str, any], memo: dict[str, any]) -> list[any] {
@@ -290,6 +429,8 @@ def _plain(nid: str, by_id: dict[str, any]) -> bool {
     return (_ntype(n) not in _BARRIERS) and (not _is_hil(n));
 }
 
+glob _GUARD_SENTINELS: list[str] = ["", "otherwise", "default", "else", "always", "true", "_"];
+
 def _chain_segments(ir: any) -> list[any] {
     # maximal linear runs of "plain" nodes: each link u->v where u has exactly
     # one out-edge, v exactly one in-edge, and neither is a control barrier or
@@ -299,11 +440,16 @@ def _chain_segments(ir: any) -> list[any] {
     for n in nodes { by_id[str(_dct(n).get("id", ""))] = n; }
     outs: dict[str, any] = {};
     ins: dict[str, any] = {};
+    guarded: list[str] = [];
     for e in _edges(ir) {
         f = str(_dct(e).get("from", ""));
         t = str(_dct(e).get("to", ""));
         outs[f] = _lst(outs.get(f)) + [t];
         ins[t] = _lst(ins.get(t)) + [f];
+        # A guarded link is a CONTROL dependence: v runs only if the guard holds
+        # after u. Today a lone guarded edge lowers to `if g {visit v} else
+        # {visit v}`, but a stage that hoists v must not rely on that detail.
+        if str(_dct(e).get("guard") or "").strip().lower() not in _GUARD_SENTINELS { guarded.append(f + " -> " + t); }
     }
     segments: list[any] = [];
     assigned: list[any] = [];
@@ -313,14 +459,14 @@ def _chain_segments(ir: any) -> list[any] {
         # only start a segment at a chain HEAD (predecessor is not a
         # continuable link), so each run is emitted once, maximal
         preds = _slist(ins.get(nid));
-        if (len(preds) == 1) and _plain(preds[0], by_id) and (len(_lst(outs.get(preds[0]))) == 1) { continue; }
+        if (len(preds) == 1) and _plain(preds[0], by_id) and (len(_lst(outs.get(preds[0]))) == 1) and ((preds[0] + " -> " + nid) not in guarded) { continue; }
         seg: list[any] = [nid];
         cur = nid;
         while True {
             nxt = _slist(outs.get(cur));
             if len(nxt) != 1 { break; }
             v = nxt[0];
-            if (not _plain(v, by_id)) or (len(_lst(ins.get(v))) != 1) or (v in seg) { break; }
+            if (not _plain(v, by_id)) or (len(_lst(ins.get(v))) != 1) or (v in seg) or ((cur + " -> " + v) in guarded) { break; }
             seg.append(v);
             cur = v;
         }
@@ -355,14 +501,44 @@ def extract_concurrency(ir: any) -> dict[str, any] {
     for n in nodes {
         effs[str(_dct(n).get("id", ""))] = _node_effects(n, ir);
     }
+    use_effects = str(os.environ.get("SIGIL_EFFECTS", "1")).strip().lower() not in ["0", "false", "off", "no"];
     segs = _chain_segments(ir);
+    cmeta = _dct(_dct(_dct(ir).get("walker")).get("carries"));
+    pair_guards: dict[str, list[any]] = {};
     for seg in segs {
         slist = _slist(seg);
         for i in range(len(slist)) {
             u = slist[i];
+            nu = _dct(by_id.get(u));
+            ru = _slist(nu.get("reads"));
+            wu = _slist(nu.get("writes"));
+            if use_effects { wu = wu + [c for c in _mutated_carries(nu, effs.get(u, []), cmeta) if c not in wu]; }
             for j in range(i + 1, len(slist)) {
                 v = slist[j];
-                if _effects_conflict(effs.get(u, []), effs.get(v, [])) {
+                nv = _dct(by_id.get(v));
+                rv = _slist(nv.get("reads"));
+                wv = _slist(nv.get("writes"));
+                if use_effects { wv = wv + [c for c in _mutated_carries(nv, effs.get(v, []), cmeta) if c not in wv]; }
+                # carries: RAW is in deps already (through _producers), but
+                # the producer map keeps only the LAST writer of a carry and
+                # has no WAR/WAW at all
+                dep = bool([c for c in wu if (c in rv) or (c in wv)]) or bool([c for c in ru if c in wv]);
+                if (not dep) and use_effects {
+                    if _effects_conflict(effs.get(u, []), effs.get(v, [])) {
+                        dep = True;
+                    } else {
+                        gl: list[any] = [];
+                        for e1 in effs.get(u, []) {
+                            for e2 in effs.get(v, []) {
+                                if _guard_pair(e1, e2) {
+                                    gl.append([u, v, e1["kind"], e1["target"], e1.get("param", ""), e2["target"], e2.get("param", "")]);
+                                }
+                            }
+                        }
+                        if gl { pair_guards[u + " -> " + v] = gl; }
+                    }
+                }
+                if dep {
                     cur_deps = _lst(deps.get(v));
                     if u not in cur_deps {
                         deps[v] = cur_deps + [u];
@@ -380,6 +556,7 @@ def extract_concurrency(ir: any) -> dict[str, any] {
     opportunities: list = [];
     issues: list = [];
     dlp: list = [];
+    stage_guards: dict[str, list[any]] = {};
 
     # ---- ILP: stage-pack every linear chain segment -------------------------
     for seg in segs {
@@ -387,6 +564,13 @@ def extract_concurrency(ir: any) -> dict[str, any] {
             stg = _slist(st);
             stages.append(stg);
             if len(stg) < 2 { continue; }
+            sg: list[any] = [];
+            for a in range(len(stg)) {
+                for b in range(a + 1, len(stg)) {
+                    for g in _lst(pair_guards.get(stg[a] + " -> " + stg[b])) { sg.append(g); }
+                }
+            }
+            if sg { stage_guards[stg[0]] = sg; }
             note: str = "G6_PAR: nodes [" + ", ".join(stg) + "] are sequential in the CFG but share no data or effect dependency — parallelizable stage (flow/wait)";
             if spawn_state == "none" {
                 why = (" spawn_note: '" + spawn_reason[:80] + "'") if spawn_reason else " (concurrency declared none)";
@@ -438,13 +622,25 @@ def extract_concurrency(ir: any) -> dict[str, any] {
                                     + "'). False parallelism: hoist the carry to the orchestrator or serialize the branches (A.6 read-shared/write-isolated).");
                             }
                         }
-                        if (i < j) and (not write_isolated) {
-                            e_conflict = _effects_conflict(effs.get(str(an), []), effs.get(str(bn), []));
-                            if e_conflict {
-                                issues.append("G6_PAR: PARALLEL '" + sid + "' branches have conflicting side effects (" + e_conflict
-                                    + ") between branch '" + str(branches[i]) + "' (node '" + str(an)
-                                    + "') and branch '" + str(branches[j]) + "' (node '" + str(bn)
-                                    + "'). False parallelism: isolate writes (private_write/worktree) or serialize the branches.");
+                        if (i < j) and (not write_isolated) and use_effects {
+                            cp = _conflict_pair(effs.get(str(an), []), effs.get(str(bn), []));
+                            if cp {
+                                e_conflict = _eff_str(cp[0]) + " vs " + _eff_str(cp[1]);
+                                where = " between branch '" + str(branches[i]) + "' (node '" + str(an)
+                                    + "') and branch '" + str(branches[j]) + "' (node '" + str(bn) + "')";
+                                # HARD only for a conflict we can prove: both sides
+                                # declared/inferred, same concrete target. A default
+                                # (unknown = top) or a `*`/proc overlap means only
+                                # "cannot prove independent" — upstream compiled
+                                # those, and an undeclared ACT in each branch must
+                                # not start failing the gate (review risk 7).
+                                if _proven(cp[0], cp[1]) {
+                                    issues.append("G6_PAR: PARALLEL '" + sid + "' branches have conflicting side effects (" + e_conflict
+                                        + ")" + where + ". False parallelism: isolate writes (private_write/worktree) or serialize the branches.");
+                                } else {
+                                    opportunities.append("G6_PAR (unproven): PARALLEL '" + sid + "' branches may conflict (" + e_conflict
+                                        + ")" + where + "; declare `effects:` on the tools to prove them independent, or serialize the branches.");
+                                }
                             }
                         }
                     }
@@ -474,5 +670,5 @@ def extract_concurrency(ir: any) -> dict[str, any] {
         }
     }
 
-    return {"stages": stages, "opportunities": opportunities, "issues": issues, "dlp": dlp};
+    return {"stages": stages, "opportunities": opportunities, "issues": issues, "dlp": dlp, "stage_guards": stage_guards};
 }

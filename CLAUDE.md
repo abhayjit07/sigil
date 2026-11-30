@@ -48,6 +48,12 @@ jac run --no-serve src/compiler/ai/scenarios/<name>.jac   # MockLLM convergence 
 jac test src/sigil_cron.test.jac
 jac test src/sigil_cron.test.jac -t <test_name>        # or -f '<name expr>'; -x stops on first failure
 
+# Effect-parallel lowering (course project): switches read at compile/run time
+SIGIL_ILP=0 ...           # compile: no flow/wait stage lowering (sequential baseline)
+SIGIL_EFFECTS=0 ...       # compile: carries-only dependences (ablation; can race)
+SIGIL_ILP_SHUFFLE=1 ...   # run: launch each stage's steps in random order
+python3 experiments/effects/bench.py --runs 5   # speedup + correctness table -> experiments/effects/results.md
+
 # Web server (Observatory on :8199, loopback only)
 ./sigil serve            # foreground; `serve start|stop|status|logs` for background
 ```
@@ -57,6 +63,7 @@ Test conventions:
 - `src/report_fix_tests.jac` and `src/lowering_fix_tests.jac` are standalone regression suites. Each test locks in a fault seen in a *running* compiled agent.
 - Do not mix `src/compiler/ai/*.test.jac` with other `src` modules in one `jac test` invocation. A jac runtime bug resets by-llm slot globals, which crashes with a `NameError`. For the same reason, the MockLLM scenarios run under `jac run`, not `jac test`.
 - Tests use MockLLM and need no API key.
+- Mechanical annexes run directly (`jac test src/compiler/mechanical/compiler.test.jac`). Importing a module also runs the annexes of what it imports, so `compiler.test.jac` and `lowering_fix_tests.jac` counts include the `concurrency` and `effects` tests.
 
 ## Architecture
 

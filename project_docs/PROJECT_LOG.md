@@ -228,6 +228,25 @@ What does work: the 5 analysis unit tests pass, and both `p2` and `p4` serialize
 - **Both files** carry the same rule: every piece of work, including code, fixes, experiments, reviews, setup and test runs, gets a dated entry in this log in the existing pattern. That means what changed and where, how it was verified, and findings in order of severity with their evidence.
 - Not yet committed. `jac.lock`, which `jac install` created, is also untracked.
 
+### 2026-11-29: First fixes after the review, and the run-sigil skill (`89d91d9`, Vinay)
+
+This entry was written afterwards, from the commit's diff. The commit itself added no log entry. The previous commits `c93bc6e`, `041c37c` and `1862b10` committed the work already logged above: the `ckeys` fix, this log, `CLAUDE.md`, `AGENTS.md`, `jac.lock`, and the run-sigil driver scripts.
+
+**What changed**
+- **Imports (`compiler.jac`, `concurrency.jac`).** `import from ...sigil_agir_yaml` / `...sigil_ais` became `src.`-absolute. The mechanical annexes now run directly, which fixes item 3 of the 2026-11-29 state entry (`jac test src/compiler/mechanical/compiler.test.jac`: 118 passed).
+- **`_transpile`.** An IR without `types:` gets `{}`, which fixes the `'NoneType' object is not iterable` errors in both new lowering tests (review finding 5).
+- **`_stage_call_info`:**
+  - The `code_owned` rejection now applies only to model steps. Before, it rejected every COMPUTE or ACT step, so no code step that writes a carry could join a stage (finding 5, third bullet).
+  - EDIT-mode model steps are excluded from stages, so `_apply_edits` is no longer dropped. The regression test "an edit source is matched by name overlap" passes again. This fixes finding 1 for that one case only.
+- **SPAWN sibling.** A local `import os;` before `os.makedirs(self.workdir…)`. Without it, `jac check` failed with E1032 on every IR with a SPAWN. A test asserts the import order.
+- **`_normalize_builtins`** copies a builtin's `effects` onto a declared stub tool. **`concurrency._builtin_backed`** reads those effects for a stub named after a builtin, so a stub `write_file` is no longer the ACT fallback `fs:write(*)`.
+- **`.claude/skills/run-sigil/`.** `SKILL.md` documents `drive.sh` (`cli`, `lower`, `up`, `api`, `shot`, `down`); `drive.sh` gained file handling.
+
+**Still open after this commit** (found by reading it on 2026-11-29; addressed in the next entry):
+- Findings 1 and 2 in general. `_stage_call_info` still rebuilds only a call, so every other per-step lowering is still dropped (fence strip, list cleanup, empty-answer retry, tracing, multi-write), and code steps' paths are still bound to `artifact.out`.
+- Findings 3, 4 and 6.
+- `_stage_call_info` is still nested inside `_emit_walker`.
+
 ## Files touched so far
 
 | Area | Files |

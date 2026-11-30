@@ -1895,14 +1895,122 @@ tools:
     serves: [write_a, write_b]
 """;
     src1 = transpile_ir(ir_disjoint, "test_disjoint");
-    assert "_ilp_f0 = flow " in src1, src1;
-    assert "_ilp_f1 = flow " in src1, src1;
+    # each step's FULL sequential body runs as a walker method on the flow pool
+    assert "    def _stg_write_a() {" in src1, src1;
+    assert "    def _stg_write_b() {" in src1, src1;
+    assert "if _k == 0 { _ilp_futs.append(flow self._stg_write_a()); }" in src1, src1;
+    assert "elif _k == 1 { _ilp_futs.append(flow self._stg_write_b()); }" in src1, src1;
+    # the guard's sequential path runs the same methods, one by one
+    assert "elif _k == 1 { self._stg_write_b(); }" in src1, src1;
     assert "self._stage_done[\"write_b\"] = True;" in src1, src1;
+    assert "if not self._stage_done.get(\"write_b\", False) { self._stg_write_b(); }" in src1, src1;
+    # the destination is the SEQUENTIAL binding (review finding 2: the first cut
+    # bound every stage member to artifact.out) …
+    assert "artifact.out" not in src1, src1;
+    # … and the runtime alias guard compares exactly those destinations: both
+    # resolve through _outname, so a task naming one file serializes the stage
+    assert "_ilp_distinct([[\"fs\", _outname(self.task, \"res_a.out\"), _outname(self.task, \"res_b.out\")]])" in src1, src1;
+    assert _jac_check_ok(src1, "test_disjoint");
 
     ir_conflict = ir_disjoint.replace("path_b", "path_a");
     src2 = transpile_ir(ir_conflict, "test_conflict");
-    assert "_ilp_f0 = flow " not in src2, src2;
+    assert "_ilp_futs" not in src2, src2;
     assert "_stage_done" not in src2, src2;
+    assert "def _stg_" not in src2, src2;
+}
+
+def _jac_check_ok(src: str, name: str) -> bool {
+    import os;
+    import subprocess;
+    import tempfile;
+    d = tempfile.mkdtemp(prefix="sigil_ilp_");
+    p = os.path.join(d, name + ".jac");
+    with open(p, "w") as f { f.write(src); }
+    r = subprocess.run([os.environ.get("SIGIL_JAC") or "jac", "check", p], capture_output=True, text=True, timeout=300);
+    out = str(r.stdout) + str(r.stderr);
+    if ("error[" in out) or (r.returncode != 0) { print(out[-3000:]); return False; }
+    return True;
+}
+
+glob _ILP_MODELS_IR: str = """---
+name: test-ilp-models
+description: Two independent model steps.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: TestIlpModelsAgent
+  carries:
+    task: { type: str, role: input }
+    summary: { type: str, produced_by: summarize }
+    title: { type: str, produced_by: make_title }
+    tags: { type: list[str], produced_by: make_tags }
+nodes:
+  - id: summarize
+    type: GENERATE
+    owner: model
+    reads: [task]
+    writes: [summary]
+  - id: make_title
+    type: GENERATE
+    owner: model
+    reads: [task]
+    writes: [title]
+  - id: make_tags
+    type: EXTRACT
+    owner: model
+    reads: [task]
+    writes: [tags]
+  - id: done
+    type: RETURN
+    owner: code
+    reads: [summary, title, tags]
+    writes: []
+edges:
+  - { from: summarize, to: make_title }
+  - { from: make_title, to: make_tags }
+  - { from: make_tags, to: done }
+""";
+
+test "a model-step stage keeps every per-step lowering inside its _stg_ method" {
+    src = transpile_ir(_ILP_MODELS_IR, "test_ilp_models");
+    assert "for _k in _ilp_order([0, 1, 2]) {" in src, src;
+    assert "elif _k == 2 { _ilp_futs.append(flow self._stg_make_tags()); }" in src, src;
+    meth = src[src.index("    def _stg_summarize() {"):];
+    meth = meth[:meth.index("\n    }\n")];
+    # the first cut stored `str(wait f)` raw: no fence strip, no empty retry, no trace
+    assert "_strip_fences(" in meth, meth;
+    assert "_nothink_push()" in meth, meth;
+    assert "_tui_llm_out(self.summary)" in meth, meth;
+    tmeth = src[src.index("    def _stg_make_tags() {"):];
+    tmeth = tmeth[:tmeth.index("\n    }\n")];
+    assert "_clean_strlist(" in tmeth, tmeth;      # list cleanup survives too
+    # pure model steps: no alias guard needed
+    assert "if _ilp_distinct(" not in src, src;
+    assert _jac_check_ok(src, "test_ilp_models");
+}
+
+test "SIGIL_ILP=0 lowers the same IR sequentially (the benchmark baseline)" {
+    import os;
+    prev = os.environ.get("SIGIL_ILP");
+    os.environ["SIGIL_ILP"] = "0";
+    try { src = transpile_ir(_ILP_MODELS_IR, "test_ilp_off"); }
+    finally { if prev is None { os.environ.pop("SIGIL_ILP", None); } else { os.environ["SIGIL_ILP"] = prev; } }
+    assert "_stage_done" not in src, src;
+    assert "def _stg_" not in src, src;
+    assert "#__ILP_" not in src, src;
+    assert "self.summary = str(_strip_fences(" in src, src;
+}
+
+test "a step that overwrites a carry its neighbour reads is never staged (WAR)" {
+    ir = _ILP_MODELS_IR.replace("    reads: [task]\n    writes: [title]", "    reads: [summary]\n    writes: [title]").replace(
+        "  - id: make_tags\n    type: EXTRACT\n    owner: model\n    reads: [task]\n    writes: [tags]",
+        "  - id: make_tags\n    type: EXTRACT\n    owner: model\n    reads: [task]\n    writes: [summary]");
+    src = transpile_ir(ir, "test_ilp_war");
+    # make_title reads summary, make_tags rewrites it: they must not share a stage
+    assert "self._stg_make_title, self._stg_make_tags" not in src, src;
 }
 
 test "PARALLEL with worktree/private_write isolation passes per-sibling workdir" {

@@ -1063,6 +1063,16 @@ test "the terminal report surfaces the run's assessment carries, not only delive
     assert "data={str(self.data)[:3000]}" not in src;
 }
 
+def _depth_seen_by_other_thread(tls: any) -> int {
+    import threading;
+    seen: list[int] = [];
+    def probe() { seen.append(int(getattr(tls, "depth", 0))); }
+    th = threading.Thread(target=probe);
+    th.start();
+    th.join();
+    return seen[0];
+}
+
 test "assessment carries lead the fallback report too, and an empty str slot retries without thinking" {
     # no deliverable: the report used to list only the latest sinks (file carries) at 300 chars
     ir = SEED_IR.replace("    data:        { type: str,  produced_by: pull }",
@@ -1076,14 +1086,23 @@ test "assessment carries lead the fallback report too, and an empty str slot ret
     assert "review_notes={str(self.review_notes)[:3000]}" in rep, rep;
     # the retry: a str GEN slot that came back empty runs once more under _nothink_push
     d = transpile_ir(DIAMOND_IR, "diamond");
-    assert "if not str(self.x).strip() { _nothink_push(); self.x = str(_strip_fences(a(" in d, "no-think retry missing";
+    # (try/finally: a retry that raises must not leave the thread in no-think)
+    assert "if not str(self.x).strip() { _nothink_push(); try { self.x = str(_strip_fences(a(" in d, "no-think retry missing";
+    assert "} finally { _nothink_pop(); } }" in d, "no-think retry not unwound on error";
+    # The override is THREAD-LOCAL and read by the think hook: ILP stage members run
+    # model calls concurrently, and the old process-wide os.environ["SIGIL_THINK"]
+    # = "false" switched thinking off for every sibling call in flight.
     ns = _runtime_ns();
     import os;
     os.environ["SIGIL_THINK"] = "low";
     ns["_nothink_push"]();
-    assert os.environ["SIGIL_THINK"] == "false";
+    assert ns["_NOTHINK_TLS"].depth == 1;
+    assert os.environ["SIGIL_THINK"] == "low";          # siblings keep their mode
+    assert _depth_seen_by_other_thread(ns["_NOTHINK_TLS"]) == 0;   # another thread is not in no-think
     ns["_nothink_pop"]();
-    assert os.environ["SIGIL_THINK"] == "low";
+    assert ns["_NOTHINK_TLS"].depth == 0;
+    ns["_nothink_pop"]();                                # an extra pop never goes negative
+    assert ns["_NOTHINK_TLS"].depth == 0;
     del os.environ["SIGIL_THINK"];
 }
 
@@ -1724,6 +1743,37 @@ test "an edit source is matched by name overlap, and a path is never one" {
     assert "_ap = str(_apply_edits(str(self.adapter_source), _ed));" in src;
     assert "def update_security_tests_edits(" not in src;
     assert "_apply_edits(str(self.test_target_file)" not in src;
+}
+
+# ILP STAGE DROPPED THE EDIT PATH. The three edit-producing model steps above share
+# no carry, so the effect pass packs them into one flow/wait stage. The first stage
+# lowering rebuilt only each step's call — `self.edited_pom = str(wait …)` — and
+# stored the raw edit LIST as the edited file (review of 10e275a, finding 1). Each
+# step's full body now runs as a `_stg_<id>` method, edit path included.
+test "an ILP stage of edit-mode steps keeps each step's _apply_edits path" {
+    src = transpile_ir(EDIT_OVERLAP_IR, "boot_migrate");
+    assert "if _k == 0 { _ilp_futs.append(flow self._stg_plan_dependency_edits()); }" in src, src;
+    assert "elif _k == 2 { _ilp_futs.append(flow self._stg_update_security_tests()); }" in src, src;
+    m = src[src.index("    def _stg_plan_dependency_edits() {"):];
+    m = m[:m.index("\n    }\n")];
+    assert "_ap = str(_apply_edits(str(self.pom_xml), _ed));" in m, m;
+    assert "= str(wait " not in src, src;
+}
+
+# ILP STAGE LAUNCHED THROUGH A LOOP VARIABLE. Jac's `flow` binds the variables of
+# its expression late, when the pool thread starts: `[flow _fn() for _fn in fns]`
+# sometimes ran the last stage step twice and skipped another (effects benchmark
+# p10 under SIGIL_ILP_SHUFFLE: one of two ledgers never written). Every stage
+# launch names its method; no `flow` in a stage head reads a loop variable.
+test "an ILP stage launches each step by name, never through a loop variable" {
+    import re;
+    src = transpile_ir(EDIT_OVERLAP_IR, "boot_migrate");
+    heads = [l.strip() for l in src.splitlines() if "flow " in l and "_ilp_futs" in l];
+    assert len(heads) == 3, heads;
+    for h in heads {
+        assert re.search(r"flow self\._stg_\w+\(\)", h), h;
+    }
+    assert "flow _fn()" not in src, src;
 }
 
 # PIP NOISE. An installer the caller did not capture wrote pip's own diagnostics —

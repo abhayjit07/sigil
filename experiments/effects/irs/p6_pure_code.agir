@@ -1,0 +1,36 @@
+---
+name: p6_pure_code
+description: two undeclared pure code steps
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P6PureCodeAgent
+  carries:
+    task: { type: str, role: input }
+nodes:
+  - { id: step_a, type: COMPUTE, owner: code, reads: [task], writes: [] }
+  - { id: step_b, type: COMPUTE, owner: code, reads: [task], writes: [] }
+  - { id: done, type: RETURN, owner: code, reads: [task], writes: [] }
+edges:
+  - { from: step_a, to: step_b }
+  - { from: step_b, to: done }
+tools:
+  tool_a:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [step_a]
+    body: |
+      import time
+      time.sleep({DELAY})
+      return task.upper()
+  tool_b:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [step_b]
+    body: |
+      import time
+      time.sleep({DELAY})
+      return task.upper()

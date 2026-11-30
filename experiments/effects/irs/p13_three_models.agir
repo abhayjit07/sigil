@@ -1,0 +1,40 @@
+---
+name: p13_three_models
+description: three independent model steps
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P13ThreeModelsAgent
+  carries:
+    task: { type: str, role: input }
+    summarize_out: { type: str, produced_by: summarize }
+    make_title_out: { type: str, produced_by: make_title }
+    make_slogan_out: { type: str, produced_by: make_slogan }
+nodes:
+  - id: summarize
+    type: GENERATE
+    owner: model
+    doc: Summarize the task in one sentence.
+    reads: [task]
+    writes: [summarize_out]
+  - id: make_title
+    type: GENERATE
+    owner: model
+    doc: Write a short title for the task.
+    reads: [task]
+    writes: [make_title_out]
+  - id: make_slogan
+    type: GENERATE
+    owner: model
+    doc: Write a slogan for the task.
+    reads: [task]
+    writes: [make_slogan_out]
+  - { id: done, type: RETURN, owner: code, reads: [summarize_out, make_title_out, make_slogan_out], writes: [] }
+edges:
+  - { from: summarize, to: make_title }
+  - { from: make_title, to: make_slogan }
+  - { from: make_slogan, to: done }
+tools:

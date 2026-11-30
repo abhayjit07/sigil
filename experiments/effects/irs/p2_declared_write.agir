@@ -1,0 +1,46 @@
+---
+name: p2_declared_write
+description: both declare fs:write(ledger)
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P2DeclaredWriteAgent
+  carries:
+    task: { type: str, role: input }
+nodes:
+  - { id: step_a, type: ACT, owner: code, reads: [task], writes: [] }
+  - { id: step_b, type: ACT, owner: code, reads: [task], writes: [] }
+  - { id: done, type: RETURN, owner: code, reads: [task], writes: [] }
+edges:
+  - { from: step_a, to: step_b }
+  - { from: step_b, to: done }
+tools:
+  tool_a:
+    sig: "(task: str) -> str"
+    surface: ACT
+    serves: [step_a]
+    effects: ["fs:write(ledger)"]
+    body: |
+      import json, os, time
+      _p = '{DATA}/ledger.json'
+      _d = json.load(open(_p)) if os.path.exists(_p) else {}
+      time.sleep({DELAY})
+      _d['A'] = 'A'
+      json.dump(_d, open(_p, 'w'), sort_keys=True)
+      return 'A-done'
+  tool_b:
+    sig: "(task: str) -> str"
+    surface: ACT
+    serves: [step_b]
+    effects: ["fs:write(ledger)"]
+    body: |
+      import json, os, time
+      _p = '{DATA}/ledger.json'
+      _d = json.load(open(_p)) if os.path.exists(_p) else {}
+      time.sleep({DELAY})
+      _d['B'] = 'B'
+      json.dump(_d, open(_p, 'w'), sort_keys=True)
+      return 'B-done'
