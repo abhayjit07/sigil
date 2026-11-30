@@ -28,7 +28,7 @@ Deterministic, judgment-free — it belongs to the MECHANICAL half. The ai gate
 generated modules' PARALLEL lowering already uses that mechanism).
 """
 
-import from ...sigil_ais { canonical_opcode }
+import from src.sigil_ais { canonical_opcode }
 import from .toolib { BUILTINS }
 
 # control-flow node types that end a linear chain (a BRANCH fans out to
@@ -150,16 +150,28 @@ def _bind_effect_target(target: str, param_names: list[str], reads: list[any]) -
     return t;
 }
 
+# A declared tool named after a builtin, with no body/command of its own, IS that
+# builtin: the lowering embeds it (compiler.jac `_normalize_builtins`). Read its
+# effects the same way. Taking the stub as written gave it no effects, so the ACT
+# fallback `fs:write(*)` made every such write alias every other and no stage formed.
+def _builtin_backed(name: str, tm: dict[str, any]) -> dict[str, any] {
+    if _slist(tm.get("effects")) or (name not in BUILTINS) { return tm; }
+    if str(tm.get("body") or "").strip() or str(tm.get("command") or "").strip() { return tm; }
+    merged = dict(_dct(BUILTINS.get(name)));
+    merged.update({k: v for (k, v) in tm.items() if v});   # author's serves/doc win; effects come from the builtin
+    return merged;
+}
+
 def _node_tool_meta(n: any, ir: any) -> dict[str, any] {
     nid = str(_dct(n).get("id", ""));
     tname = str(_dct(n).get("tool", "")).strip();
     tools = _dct(_dct(ir).get("tools"));
     if tname and (tname in tools) {
-        return _dct(tools.get(tname));
+        return _builtin_backed(tname, _dct(tools.get(tname)));
     }
     for kv in tools.items() {
         tm = _dct(kv[1]);
-        if nid in _slist(tm.get("serves")) { return tm; }
+        if nid in _slist(tm.get("serves")) { return _builtin_backed(str(kv[0]), tm); }
     }
     if tname and (tname in BUILTINS) {
         return _dct(BUILTINS.get(tname));

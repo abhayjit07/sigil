@@ -219,6 +219,15 @@ What does work: the 5 analysis unit tests pass, and both `p2` and `p4` serialize
 3. **Aliasing.** When conflicting targets are different carries, emit a runtime check that falls back to sequential if the actual values are equal.
 4. **Measurement.** Add a switch for carries-only vs carries + effects, then build the harness: wall-clock time, 5+ runs, random stage orders, and checking that outputs and files match the sequential run. After that, add the parallel map.
 
+### 2026-11-29: Agent instructions for the repo (Vinay)
+
+- **`CLAUDE.md` (new):**
+  - build, test and architecture notes for coding agents;
+  - a "Course project" section pointing to `project_docs/`.
+- **`AGENTS.md` (new):** points other coding agents to `CLAUDE.md` and to `project_docs/PROJECT_LOG.md`.
+- **Both files** carry the same rule: every piece of work, including code, fixes, experiments, reviews, setup and test runs, gets a dated entry in this log in the existing pattern. That means what changed and where, how it was verified, and findings in order of severity with their evidence.
+- Not yet committed. `jac.lock`, which `jac install` created, is also untracked.
+
 ## Files touched so far
 
 | Area | Files |
@@ -228,3 +237,4 @@ What does work: the 5 analysis unit tests pass, and both `p2` and `p4` serialize
 | Lowering | `src/compiler/mechanical/compiler.jac`, `compiler.test.jac` |
 | Front end | `src/compiler/ai/flows.jac`, `author_direct.jac`, `assemble.jac` |
 | Contract | `src/contracts/agir-standard.md`, `agir-primitives.md` |
+| Agent instructions | `CLAUDE.md`, `AGENTS.md` |

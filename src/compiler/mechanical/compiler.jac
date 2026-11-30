@@ -23,8 +23,8 @@ import re;
 import from .toolib { builtin, builtin_names, builtin_catalogue }
 import from .envbind { extract_manifest, preflight_src, runpy_src, exec_subprocess_tools }
 import from .concurrency { extract_concurrency }
-import from ...sigil_agir_yaml { load_agir }
-import from ...sigil_ais { PSEUDO_TOOLS }
+import from src.sigil_agir_yaml { load_agir }
+import from src.sigil_ais { PSEUDO_TOOLS }
 import glob as _glob;
 import textwrap;
 import traceback;
@@ -1437,6 +1437,9 @@ def _normalize_builtins(ir: any) -> None {
         t["sig"] = str(bi["sig"]);
         t["body"] = str(bi["body"]);
         if not str(t.get("surface") or "").strip() { t["surface"] = str(bi["surface"]); }
+        # and its effects: concurrency.jac reads them off this (now bodied) tool to
+        # decide which stages may run as flow/wait; without them an ACT is fs:write(*).
+        if (not t.get("effects")) and bi.get("effects") { t["effects"] = list(bi["effects"]); }
     }
 }
 
@@ -2449,12 +2452,16 @@ def _stage_call_info(n: dict[str, any], ir: any, carries: dict[str, any], types:
     }
     tgt = str(writes[0]) if writes else "";
     if tgt and (tgt not in ckeys) { return {}; }
-    if tgt and (tgt in code_owned) { return {}; }
     is_str = True;
     if tgt and (tgt in ckeys) {
         is_str = (str(_jac_type(carries[tgt].get("type"), types)[0]) == "str");
     }
     if ntype in GEN_TYPES {
+        # code_owned guards a MODEL slot from clobbering a code-produced carry
+        # (see _slot_assign). Applied to every node it also rejected each
+        # COMPUTE/ACT node — those ARE the code producers — so no code-only
+        # stage could ever lower via flow/wait.
+        if tgt and (tgt in code_owned) { return {}; }
         if (str(n.get("from_legacy") or "") == "CALL") { return {}; }
         if _extractor_writes(n, carries, types) { return {}; }
         slot = _slot_name(nid, carries);
@@ -2462,6 +2469,10 @@ def _stage_call_info(n: dict[str, any], ir: any, carries: dict[str, any], types:
         kreads = [k for k in reads if k in list(kn_dict.keys())];
         creads = [r for r in reads if r in ckeys][:SLOT_ARITY_CAP];
         if (not creads) and (not kreads) and ("task" in ckeys) { creads = ["task"]; }
+        # EDIT MODE nodes lower through `<slot>_edits` + `_apply_edits` (see
+        # _edit_source). A stage head that called the whole-text slot instead
+        # silently dropped the edit path for every node it absorbed.
+        if is_str and _edit_source(n, carries, types, creads) { return {}; }
         sargs = _slot_args(creads + kreads, carries, types);
         return {"expr": f"{slot}({sargs})", "tgt": tgt, "is_str": is_str};
     }
@@ -3009,6 +3020,10 @@ def _stage_call_info(n: dict[str, any], ir: any, carries: dict[str, any], types:
         out.append("        try {");
         out.append("            _wtask = self.task;");
         out.append("            if self.workdir {");
+        # Local import: the module's `os` lives in the ::py:: tools block, which
+        # Jac's checker cannot see, so a bare `os.makedirs` here failed the
+        # COMPILE gate (E1032 "Type is Unknown") on every IR with a SPAWN.
+        out.append("                import os;");
         out.append("                os.makedirs(self.workdir, exist_ok=True);");
         out.append("                _wtask = f\"[isolated workdir: {self.workdir}] \" + _wtask;");
         out.append("            }");
@@ -3367,6 +3382,10 @@ def _alias_when_guards(ir: any) -> None {
 
 def _transpile(ir_text: str, name: str, model_name: str = "") -> str {
     ir = _load_ir(ir_text);
+    # `types:` is optional in a hand-written IR, but seven readers take
+    # ir.get("types") raw and iterate it (`_arch`: `c in list(types)`), so an IR
+    # without the key died with "'NoneType' object is not iterable". Normalize once.
+    if isinstance(ir, dict) and not isinstance(ir.get("types"), dict) { ir["types"] = {}; }
     _alias_when_guards(ir);
     _normalize_builtins(ir);            # builtin sig/body onto the shared IR, before node binding
     _widen_repair_reads(ir);

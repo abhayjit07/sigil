@@ -31,7 +31,9 @@ case "$cmd" in
     # jac cannot load a module under a dot-directory (`.claude/` becomes the
     # module name `_jac_app_<hash>..claude`, even with --no-takeover), so stage
     # the driver at the repo root under the already-gitignored `_driver_*.jac`.
-    cp "$HERE/lower.jac" "$ROOT/_driver_lower.jac"
+    # Copy only when changed: any tree write while `up` is preparing makes the
+    # server die with "Sources changed during preparation".
+    cmp -s "$HERE/lower.jac" "$ROOT/_driver_lower.jac" || cp "$HERE/lower.jac" "$ROOT/_driver_lower.jac"
     out="${2:-$TMP/$(basename "${1%.*}" | tr - _).jac}"
     exec jac run --no-serve "$ROOT/_driver_lower.jac" -- "$1" "$out" ;;
   up)
@@ -52,7 +54,9 @@ case "$cmd" in
 import sys, json
 d = json.load(sys.stdin)
 if not d.get("ok", True): print("ERROR:", d.get("error")); sys.exit(1)
-reps = (((d.get("data") or {}).get("result") or {}).get("reports")) or [d]
+# jac 0.37 puts reports at data.reports (the ./sigil launcher still reads data.result.reports)
+data = d.get("data") or {}
+reps = data.get("reports") or (data.get("result") or {}).get("reports")
 print(json.dumps(reps[0] if reps else d, indent=2, ensure_ascii=False)[:4000])' ;;
   shot)
     exec node "$HERE/shot.mjs" "$@" ;;
@@ -60,10 +64,17 @@ print(json.dumps(reps[0] if reps else d, indent=2, ensure_ascii=False)[:4000])' 
     # `./sigil serve` execs jac, which forks the real server (jac run --serve
     # ... observatory.jac). Killing the pid from `up` leaves that child bound
     # to :8199, so kill whatever listens on the port too.
-    [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null || true
+    # The supervisor (main.jac serve) handles SIGTERM by reaping its child, but
+    # takes a few seconds to exit; wait for it so a following `up` doesn't race it.
+    sup="$(cat "$PIDF" 2>/dev/null || true)"
+    [ -n "$sup" ] && kill "$sup" 2>/dev/null || true
     port="${OBS##*:}"; port="${port%%/*}"
     for p in $(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null); do kill "$p" 2>/dev/null || true; done
-    rm -f "$PIDF"; sleep 1
+    for _ in $(seq 1 30); do
+      { [ -z "$sup" ] || ! kill -0 "$sup" 2>/dev/null; } && ! curl -s -o /dev/null "$OBS/" && break
+      sleep 1
+    done
+    rm -f "$PIDF"
     curl -s -o /dev/null "$OBS/" && echo "still up?" || echo "down" ;;
   *)
     sed -n '2,10p' "$0" ;;

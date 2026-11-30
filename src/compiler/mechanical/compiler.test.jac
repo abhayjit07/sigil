@@ -1891,6 +1891,8 @@ tools:
     surface: COMPUTE
     serves: [prep]
     body: "return 'out.txt'"
+  write_file:
+    serves: [write_a, write_b]
 """;
     src1 = transpile_ir(ir_disjoint, "test_disjoint");
     assert "_ilp_f0 = flow " in src1, src1;
@@ -1936,4 +1938,7 @@ edges:
     src = transpile_ir(ir_par, "test_par_iso");
     assert "workdir=f\".sigil_par_{_i}\"" in src, src;
     assert "os.makedirs(self.workdir, exist_ok=True);" in src, src;
+    # `os` from the ::py:: block is Unknown to Jac code: without a local import
+    # the module failed `jac check` (E1032) — every SPAWN skill failed its gate.
+    assert src.index("import os;") < src.index("os.makedirs(self.workdir"), src;
 }
