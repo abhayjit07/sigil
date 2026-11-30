@@ -4,6 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Sigil is a skill compiler written in **Jac** (jaclang): `SKILL.md` → AG-IR (a typed YAML graph contract) → a runnable `.jac` agent harness. Around the compiler is a persistent agent (CLI, chat, daemon, channels, and the Observatory web UI), and all of it lives on one object-spatial graph.
 
+## Course project: effect inference (read first)
+
+This fork is a CSE 583 project that extends Sigil with effect inference, so that AG-IR stages can be lowered to run in parallel safely.
+- **The plan:** `project_docs/Project Proposal.pdf`.
+- **The running record:** `project_docs/PROJECT_LOG.md`, which covers what each commit added, the test baseline on `main`, the latest review against the proposal, known bugs, and the agreed order of fixes. Read it before starting work.
+
+**IMPORTANT: always update `project_docs/`, especially `PROJECT_LOG.md`, with everything you do.** That includes code changes, fixes, experiments, reviews, environment and setup changes, and test runs. Follow the log's existing pattern:
+- **Add an entry** under `## Entries`, in chronological order, headed `### YYYY-MM-DD: <what was done> (<who>)`. For commits, add `` (`<short sha>`, <who>) ``. Use absolute dates.
+- **In the entry, say:**
+  - what changed and where, grouped by area and naming the files and functions;
+  - how it was verified: the exact commands, the pass/fail counts, and any timings;
+  - what is still broken or missing.
+  
+  Put findings in order of severity, each with its evidence, such as a failing test or a probe and its result. Keep facts separate from opinions.
+- **Refer to the proposal's 5 steps** when the work moves one of them, and update the status table in the latest review when a status changes.
+- **Update `## Files touched so far`** when the work touches new files.
+- **Never rewrite earlier entries to hide what happened.** If something they say is now out of date, add a new entry that corrects it.
+
 ## Toolchain
 
 - **jac is pinned** in `jac.toml` (`jac-version = "==0.37.25"`). That pin is the single source of truth: `install.sh`, CI and the `./sigil` launcher all read it. The launcher refuses to run under any other jac version. Set `SIGIL_JAC_CHECK=0` to bypass that check, or `SIGIL_JAC=<path>` to pick a binary. Moving to a new jac means bumping the pin in the same commit as the migration.
