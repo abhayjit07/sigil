@@ -2,7 +2,7 @@
 
 This plan says how we will show whether our changes improve Sigil, and by how much. The changes are effect inference, effect and carry dependence edges, and the flow/wait stage lowering. The plan follows the success metrics in the [project proposal](Project%20Proposal.pdf) and the evaluation design of the [SIGIL paper](Sigil_arxiv_paper.pdf). Progress is recorded in [PROJECT_LOG.md](PROJECT_LOG.md).
 
-Status: planned, not started. Written 2026-11-29.
+Status: planned, not started. Written 2026-11-29. **The evaluation we will actually run is the scoped-down [3-hour version](EVALUATION_PLAN_3H.md). This document is the full version, kept for reference.**
 
 ## 1. The claim we are testing
 

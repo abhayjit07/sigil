@@ -247,6 +247,161 @@ This entry was written afterwards, from the commit's diff. The commit itself add
 - Findings 3, 4 and 6.
 - `_stage_call_info` is still nested inside `_emit_walker`.
 
+### 2026-11-29: Sound effect-parallel lowering, effect inference, and the benchmark (`6a38a6a`, Vinay)
+
+This works through the review's suggested order of fixes (1 to 4, except the parallel map), plus two holes found while doing it. Agreed scope: the core fixes only. The parallel map (DLP), the audit-hook tracer and real PARALLEL isolation are deferred (see the end of this entry). The code is in `6a38a6a`; the source tree matches it exactly. `experiments/effects/results.md`/`.json` in that commit are from the 21:55 run, which predates the late-binding fix (p10 0/5). The corrected 22:22 results below are in the working tree, not yet committed.
+
+**What changed**
+
+*Lowering: each stage step runs its full sequential code (`src/compiler/mechanical/compiler.jac`). Fixes findings 1 and 2.*
+- **Removed:** the nested `_stage_call_info` and the call-expression stage head.
+- **How a stage lowers now:**
+  - Every stage member computes its normal body through the existing per-type code. In the node loop, a stage-safe body is stored and replaced by a marker.
+  - A post-pass after the loop then emits one walker method `def _stg_<id>() { <the normal body> }` per member.
+  - The head launches each method **by name**: `for _k in _ilp_order([0, 1, …]) { if _k == 0 { _ilp_futs.append(flow self._stg_a()); } elif … }`. It then waits for all of them and re-raises the first exception. (Why by name: see "Found during verification" below.)
+  - Followers become `if not self._stage_done.get(id) { self._stg_<id>(); }`.
+  - If any member is not stage-safe, the whole stage goes back inline and runs sequentially, exactly as before.
+- **New helpers:**
+  - `_stage_member_ok(n)`: the step types that may join a stage (model steps and COMPUTE, OBSERVE and ACT). Excludes a DELEGATE from a legacy CALL, and steps that read or write `script`.
+  - `_stage_safe(body)`: rejects a body containing `visit`, `disengage`, `return`, `spawn`, `flow`, `wait`, `here` or `report`. Comments and string literals are ignored.
+- **Argument recording.** `_bind_args` is split into `_bind_arg_list` plus a joining wrapper. `_bind_args_rec` records `{param: argument expression}` per node at all 6 tool-dispatch sites in `_emit_walker`.
+- **`_ilp_target_expr`** turns one side of an alias guard into the runtime expression. If it cannot, the stage stays sequential.
+- **`SIGIL_ILP=0`** (compile time) disables stage lowering. This is the sequential baseline.
+- **The empty-answer retry** is emitted as `{ _nothink_push(); try { … } finally { _nothink_pop(); } }`.
+
+*Analysis (`src/compiler/mechanical/concurrency.jac`)*
+- **Carry WAR and WAW edges (new hole, finding 8).**
+  - In the pairwise chain loop, v depends on u whenever it reads what u writes, writes what u reads, or writes what u writes. Before, only RAW existed, through a last-writer `_producers` map.
+  - `_mutated_carries` adds the carries a step may change in place: an inferred `carry:write(c)`, and, for top (unknown) code, every non-scalar carry it reads.
+- **Unknown is top (finding 3).** `_node_effects` checks, in order:
+  1. declared effects, on the node or on its tool, bound through the tool signature;
+  2. otherwise effects inferred from the tool's code, or from a node-level inline body (`effects.jac`);
+  3. otherwise `proc:exec` with `src: default`, i.e. top.
+
+  A COMPUTE with no code stays `pure`. Tool-less ACT and OBSERVE keep `fs:write(*)` and `fs:read(*)`. Each effect now carries `src` (declared, inferred or default), `param` (the signature parameter, or `?` when the single-read heuristic guessed the carry) and `why` (the reason code was unknown, shown in G6_PAR notes).
+- **Runtime alias guards (finding 4).**
+  - `_guard_pair`: a pair of effects of the same kind, with at least one write, whose concrete targets have different names. Such a pair adds no edge; it is recorded in the new `stage_guards` output, keyed by stage head.
+  - The lowering turns each recorded pair into `if _ilp_distinct([[kind, <u's argument>, <v's argument>], …]) { parallel } else { sequential }`.
+- **`_node_tool_meta`** resolves tools in the lowering's order: a list `tool:` uses its first entry, then `serves`, then a tool named after the node.
+- **Chains stop at a real edge guard** (`_chain_segments`): a control dependence.
+- **PARALLEL check (risk 7).**
+  - It is hard (`issues`) only when `_proven` holds: both effects declared or inferred, same kind, same concrete target.
+  - Conflicts that come from defaults, `*` or `proc` become advisory `G6_PAR (unproven)` notes in `opportunities`.
+- **`SIGIL_EFFECTS=0`** gives the carries-only ablation: no effect edges, no guards and no PARALLEL effect check.
+
+*Static effect inference, proposal step 1 (new `src/compiler/mechanical/effects.jac`)*
+- `infer_tool_effects(tool_meta)` returns a list of effects, or `None` for unknown.
+- `infer_effects_explained` also returns the reason.
+- **Rules:**
+  - a shell `command:` or a body that is not Python gives `proc:exec`;
+  - Python ASTs (parsed as in `envbind._body_imports`) cover `open`, `io.open` and `codecs.open` by mode; `pathlib.Path` methods, including derived paths (`with_suffix`, `/`, `.parent`); the `os`, `shutil`, `glob` file calls; `subprocess`, `os.system` and `_sigil_run_py`; `requests`, `httpx`, `urllib` and `socket`; `os.environ` and `os.getenv`; and a mutation of a parameter (`append`, `x[k] = …`, …), which gives `carry:write(<param>)`.
+- **Targets:** a string literal, a parameter, or a local assigned once from either. Anything else is `*`.
+- **Gives up (top)** on `exec`, `eval`, `__import__`, `setattr`, `global`, a `getattr` on a module, an import outside the pure or modelled list, an unknown free function, a call through a local that is not a def or lambda, a computed callee, or an unknown method on a parameter.
+
+*Runtime (`assets/osp_runtime.py.txt`)*
+- **New helpers:**
+  - `_ilp_distinct` / `_ilp_same`: fs targets compared by `realpath`, including one path inside the other; carry targets by identity; other kinds by string; empty counts as aliased.
+  - `_ilp_order`: `SIGIL_ILP_SHUFFLE=1` gives a random launch order.
+  - `_ilp_note`: writes the guard's decision to `AGIR_PROGRESS`.
+- **`_nothink_push/_pop` are now a thread-local depth** that the think hook reads. Before, they overwrote `os.environ["SIGIL_THINK"]` process-wide, so one stage member's retry disabled thinking for its siblings, and interleaved push/pop could leave it stuck at `false`.
+
+*Docs*
+- `src/contracts/agir-standard.md`: the `carry:write(t)` kind, and the rule: declared, then inferred, then top; declared effects are trusted.
+- `CLAUDE.md`: the three switches, the benchmark command, and how annex test counts add up.
+
+*Benchmark, proposal step 5 (new `experiments/effects/`)*
+- `bench.py` generates 11 probe IRs (templates saved in `irs/`) and lowers each in 3 modes:
+  - `seq`: `SIGIL_ILP=0`;
+  - `carries`: `SIGIL_EFFECTS=0`;
+  - `effects`.
+- Lowering goes through the run-sigil driver, `drive.sh lower`, which also `jac check`s each module.
+- Each module runs 5 times, outside the repo, in `$TMPDIR/sigil-effbench`. The parallel modes run with `SIGIL_ILP_SHUFFLE=1`.
+- Code steps do a read-modify-write of a JSON ledger, with a 1 s gap. Model steps use a mock model that sleeps 1 s and answers with a hash of its prompt, so answers don't depend on thread order.
+- A run counts as correct when its report and every file it wrote are byte-equal to the first `seq` run.
+- Output: `results.md` and `results.json`.
+
+*Tests*
+- `effects.test.jac` (new): 14 tests.
+- `concurrency.test.jac`: +11 tests, for WAR, WAW, inference, top versus pure, mutable carries, guards, the ablation, PARALLEL advisory notes, tool resolution, node-level binding and guarded links.
+- `compiler.test.jac`: the ILP test is rewritten (method form, sequential destination, guard expression, `jac check` of the output). +3 tests: a model stage keeps fence strip, retry, trace and list cleanup; `SIGIL_ILP=0`; WAR.
+- `lowering_fix_tests.jac`: an edit-mode stage keeps `_apply_edits`. The no-think test is updated to the thread-local contract.
+
+**How it was verified**
+All runs used jac 0.37.25 on the uncommitted tree, after the final fixes. Baselines were taken before any edit.
+
+| Check | Command | Before | After |
+|---|---|---|---|
+| Inference tests | `jac test src/compiler/mechanical/effects.test.jac` | (new) | 14 passed |
+| Concurrency annex | `jac test src/compiler/mechanical/concurrency.test.jac` | 30 passed | 55 passed (includes the effects annex) |
+| Compiler annex | `jac test src/compiler/mechanical/compiler.test.jac` | 118 passed | 146 passed |
+| Lowering regressions | `jac test src/lowering_fix_tests.jac` | 176 passed | 206 passed |
+| Other mechanical annexes | toolib, envbind, cookbook | 10, 19, — | 10, 19, 300 passed |
+| Core CI group | `jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac` | 4081 passed, 1 crashed | 4277 passed, 0 failed, 1 crashed |
+| AI CI group | `jac test src/compiler/ai/*.test.jac` | — | 3519 passed |
+| MockLLM scenarios | `jac run --no-serve src/compiler/ai/scenarios/<name>.jac` | — | 7/7 OK (see note) |
+| CLI boot | `printf '/exit\n' \| jac run --no-serve src/main.jac -- chat` | — | boots, rc 0 |
+| Lower + `jac check` | `.claude/skills/run-sigil/drive.sh lower <ir>` over examples, cookbook, review probes, bench IRs | — | 33/33 `check: ok` |
+| Corpus analysis | `_driver_effscan.jac` over `examples/*/*.agir` and the cookbook | 0 hard G6_PAR issues | 0 hard G6_PAR issues. New stage: `writing-plans` [verify, save]. `verify` is now inferred pure (a regex check); before, it was `fs:read(*)` by default. |
+
+- **The crash.** "1 crashed" is `lowering_fix_tests.jac` dying as one item inside the combined run ("worker exited", wait status 0). The same file passes on its own, and the crash appears both before and after these changes.
+- **`runtime_budget` passes only on the first run in a checkout** (on `main` too). The scenario's generated module copies its own directory into the working directory, which leaves `spin_probe.jac` at the repo root (gitignored). On every later run, jac's type checker resolves `import spin_probe` to that file and fails with `E1053: Cannot assign MockLLM to parameter 'model' of type Model`. Checked on this branch and on a `main` worktree: with the leftover file present, both fail; with it moved aside, the scenario passes. The leftover was removed. This is an upstream issue and was there before our work.
+
+**Benchmark** (`python3 experiments/effects/bench.py --runs 5 --delay 1.0`, full table in [experiments/effects/results.md](../experiments/effects/results.md)). Each step sleeps 1 s, so the speedups are fixed by construction. This validates the mechanism and the ablation, not real-world gains.
+
+| Probe | What it tests | carries-only | effects |
+|---|---|---|---|
+| p2, p3, p4, p8 | two steps rewriting one ledger (declared, or found by inference) | 1.96–1.97×, **0/5 correct** | 1.00×, 5/5 correct (serialized) |
+| p5 | two carries holding the same path | 1.97×, **0/5 correct** | runtime guard → sequential, 5/5 correct |
+| p10 | two carries holding different paths | 1.96×, 5/5 correct | runtime guard → parallel, 1.96×, 5/5 correct |
+| p6, p7 | pure code; two model steps | 1.96–1.97×, 5/5 | 1.96–1.97×, 5/5 correct |
+| p13 | three model steps | 2.92×, 5/5 | 2.90×, 5/5 correct |
+| p11 | write-after-read on a carry | serialized, 5/5 | serialized, 5/5 correct |
+| p1 | declares `pure` but rewrites a ledger | 0/5 | **0/5** (declarations are trusted; see open item 1) |
+
+Sequential runs take 2.04–2.06 s for two steps and 3.05–3.08 s for three. Parallel runs take 1.03–1.06 s.
+
+**Found during verification: Jac `flow` binds its variables late (fixed).**
+- **What happened.** The first version of the stage head launched `[flow _fn() for _fn in _ilp_order(_ilp_fns)]`. In the benchmark, `p10_distinct_paths` scored **0/5 correct in both parallel modes**: in every shuffled run, one of the two ledger files was never written.
+- **Probe** ([experiments/effects/flow_late_binding.jac](../experiments/effects/flow_late_binding.jac)): five functions, each appending its own tag.
+  - Launched with `for _g in fns { futs.append(flow _g()); }`, all 3 runs gave `['e','e','e','e','e']`: the last function ran five times.
+  - The comprehension form happened to pass in the probe. It is a race between the pool thread and the loop variable.
+- **Cause.** `flow` evaluates its expression's variables when the pool thread starts, not when `flow` executes.
+- **Fix.** The head dispatches on an index list and launches `flow self._stg_<id>()`, a constant callee. p10 under `SIGIL_ILP_SHUFFLE=1` then wrote both ledgers in **10/10** runs, against 0/3 before.
+- **Regression test.** `lowering_fix_tests.jac`: "an ILP stage launches each step by name, never through a loop variable".
+- **Same pattern upstream (not changed).** The upstream SPAWN/PARALLEL lowering emits `[flow (root spawn Sib(task=_t, idx=_i, …)) for (_i, _t) in enumerate(_tasks)]`, the same late-binding shape. A worker may receive the wrong sub-task, or a duplicate one. Not verified at run time yet. Listed below.
+
+**Code review.** I ran the `code-review` skill (medium) on the diff. It returned 9 findings, and I checked each against the code:
+1. **Speculative execution past a guarded edge.** Not reproducible: a lone guarded forward edge lowers to `if g {visit v} else {visit v}`. I still hardened it: chains now stop at real guards, with a test.
+2. **`_node_tool_meta` differed from `_node_tool`.** Real. Fixed, with a test.
+3. **Derived or reassigned `Path` writes were inferred `pure`.** Real. Fixed, with tests.
+4. **A call through a function-valued local, or `getattr` on a module, was inferred `pure`.** Real. Fixed, with tests.
+5. **Node-level effects compared names as literals.** Real. They now bind through the tool signature, and a guessed carry is unresolvable. Test added.
+6. **No-think leaked across threads.** Real. Fixed with a thread-local.
+7. **PARALLEL isolation is cosmetic.** Known as finding 6. Deferred.
+8. **A push without a pop when the retry raises.** It existed before; fixed with `try/finally`.
+9. **No log entry for this work.** This entry.
+
+**Still broken or missing, most serious first**
+1. **Declared effects are trusted.** `p1_declared_lie` declares `pure` while rewriting a shared ledger, and races in effects mode: 0/5 correct. The proposal's tracer check is not built yet (it is planned in EVALUATION_PLAN_3H.md, Phase 1).
+2. **Upstream SPAWN/PARALLEL may hand a worker the wrong sub-task.** It launches through a comprehension over `(_i, _t)`, which `flow` binds late (see above). This is unverified at run time and was there before this work.
+3. **Possible ordering regression in adherence.** Steps the skill prescribes in sequence may now run in parallel; `writing-plans` runs `verify` alongside `save`. Not measured yet (EVALUATION_PLAN_3H.md, Phase 3).
+4. **PARALLEL `private_write`/`worktree` isolation is still cosmetic** (finding 6), and it still silences the G6_PAR effect check.
+5. **Inference refuses third-party libraries.** Any import outside the allowlist (openpyxl, pandas, PIL, …) is unknown, so it counts as top. That is sound, but such steps never parallelize.
+6. **`discretionary` edges are not yet treated as control.** Chains stop only at edges with a real `guard`.
+7. **The parallel map (DLP) is not started.** It is the second half of proposal step 4.
+8. **Cosmetic.** In TTY mode, the trace lines of concurrent model steps interleave, and `_TUI["llm_t"]` timings are shared.
+9. **Already present before this work.** The `lowering_fix_tests.jac` crash in the combined run, and the `runtime_budget` scenario, which passes only on the first run in a checkout (see the verification notes).
+
+**Progress against the proposal (updated; replaces the table in the 2026-11-29 review for current status)**
+
+| Step | Status | Notes |
+|---|---|---|
+| 1. Infer effects statically | **Done for Python and shell bodies** | AST inference for fs, net, env, proc and in-place carry writes; a shell command gives `proc:exec`. Unknown is top everywhere. Third-party libraries are top. Idempotence is not inferred. |
+| 2. Add effect edges | **Done** | Carry RAW, WAR and WAW edges plus effect edges. Targets with different names get a runtime alias guard over the arguments actually passed. |
+| 3. Schedule into stages | **Done** | `_pack_stages` over the merged edges. Chains stop at guarded links. |
+| 4. Lower to Jac | **Done for ILP stages; parallel map not started** | Each step's full sequential body runs as a `_stg_` method on the flow pool, with alias guards and error propagation. PARALLEL isolation is still cosmetic. |
+| 5. Validate and measure | **Partial** | Benchmark with 3 modes, 5 runs, random order and byte-equality checks. The carries-only ablation is in place. The tracer check against declared effects is not started. |
+
 ### 2026-11-29: Evaluation plan (Vinay)
 
 - **New [EVALUATION_PLAN.md](EVALUATION_PLAN.md)** sets out how we will measure the effect-parallel lowering. It is based on the proposal's metrics (wall-clock time, correctness over 5+ runs under random stage orders, and the carries-only ablation) and on the SIGIL paper's evaluation (adherence on 11 compliance skills, runtime tokens, SkillsBench pass rate). Our claim: lower latency, without regressing on what the paper measures.
@@ -261,14 +416,27 @@ This entry was written afterwards, from the commit's diff. The commit itself add
 - **Why it was written:** a review of what `experiments/effects/bench.py` shows. It is synthetic: each step sleeps 1 s, so its 2× and 3× speedups are guaranteed by construction. It validates the mechanism and the ablation, but measures no real-world improvement.
 - **Status:** planned; nothing implemented.
 
+### 2026-11-29: 3-hour evaluation plan (Vinay)
+
+- **New [EVALUATION_PLAN_3H.md](EVALUATION_PLAN_3H.md):** the scoped-down evaluation we will actually run. It fits in 3 hours and still covers every metric the proposal names: speed, correctness over 5 runs under random stage orders, the carries-only ablation, and the tracer check.
+- **What was cut from the full plan:**
+  - the workload is now the repo's 9 IRs plus 3 public skills from the paper, with 2 tasks each that we write;
+  - timing comes from record-and-replay with latencies scaled by 0.25, not from live runs;
+  - an ordering audit of each parallelized step pair against the SKILL.md replaces the GPT-5 adherence judge;
+  - SkillsBench is dropped.
+- **Models:** everything runs on the Claude Code subscription (`claude-cc`). Calls run one at a time; replay makes none.
+- **[EVALUATION_PLAN.md](EVALUATION_PLAN.md)** now points to the 3-hour version, and the full version is kept for reference.
+- **Status:** planned, not started. Waiting on the prerequisites listed in the plan (commit, `claude` login, approval of the 3 skills).
+
 ## Files touched so far
 
 | Area | Files |
 |---|---|
-| Analysis | `src/compiler/mechanical/concurrency.jac`, `concurrency.test.jac` |
+| Analysis | `src/compiler/mechanical/concurrency.jac`, `concurrency.test.jac`, `effects.jac`, `effects.test.jac` |
 | Built-in effects | `src/compiler/mechanical/toolib.jac` |
-| Lowering | `src/compiler/mechanical/compiler.jac`, `compiler.test.jac` |
+| Lowering | `src/compiler/mechanical/compiler.jac`, `compiler.test.jac`, `assets/osp_runtime.py.txt`, `src/lowering_fix_tests.jac` |
 | Front end | `src/compiler/ai/flows.jac`, `author_direct.jac`, `assemble.jac` |
 | Contract | `src/contracts/agir-standard.md`, `agir-primitives.md` |
+| Repo docs | `CLAUDE.md` (effect switches, benchmark command, annex test counts) |
 | Agent instructions | `CLAUDE.md`, `AGENTS.md` |
-| Evaluation | `project_docs/EVALUATION_PLAN.md`, `experiments/effects/` |
+| Evaluation | `project_docs/EVALUATION_PLAN.md`, `EVALUATION_PLAN_3H.md`, `experiments/effects/` |
