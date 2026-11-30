@@ -1,0 +1,329 @@
+---
+name: hipaa_compliance
+description: Use when the user needs HIPAA help — reviewing documents, workflows or
+  systems for compliance, generating HIPAA policies, notices and agreements, advising
+  developers on technical safeguards, or explaining HIPAA rules in plain language.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+knowledge:
+  disclaimer_text:
+    resident_on:
+    - draft_response
+    traces_to:
+    - r1
+    template: |
+      Always include this disclaimer when providing compliance guidance:
+      "This guidance is for informational purposes only and does not constitute legal advice. For formal compliance determinations, consult a qualified HIPAA attorney or compliance officer."
+  review_format:
+    resident_on:
+    - draft_response
+    traces_to:
+    - r6
+    template: |
+      When reviewing a document, workflow, architecture or policy, structure the output as:
+      ## HIPAA Compliance Review
+      **Scope:** [CE / BA / Both]
+      **Rules Applicable:** [Privacy / Security / Breach Notification]
+      ### Compliant Elements
+      - [List what's done well]
+      ### Issues Found
+      | Issue | Rule Reference | Risk Level | Recommendation |
+      |-------|---------------|------------|----------------|
+      | ...   | 45 CFR §...   | High/Med/Low | ...           |
+      ### Action Items
+      1. [Prioritized remediation steps]
+      *Disclaimer: ...*
+  technical_format:
+    resident_on:
+    - draft_response
+    traces_to:
+    - r13
+    template: |
+      When advising developers or architects, structure as:
+      ## HIPAA Technical Assessment: [System/Feature Name]
+      ### ePHI in Scope
+      - [What data qualifies as ePHI in this system]
+      ### Required Safeguards
+      #### Administrative
+      - [ ] Risk Analysis (§164.308(a)(1))
+      - [ ] Workforce Training (§164.308(a)(5))
+      - [ ] Access Management (§164.308(a)(4))
+      #### Physical
+      - [ ] Workstation controls (§164.310(b))
+      - [ ] Device/media controls (§164.310(d))
+      #### Technical
+      - [ ] Unique user IDs (§164.312(a)(2)(i))
+      - [ ] Audit controls / logging (§164.312(b))
+      - [ ] Encryption at rest (§164.312(a)(2)(iv)) - Addressable
+      - [ ] Encryption in transit (§164.312(e)(2)(ii)) - Addressable
+      - [ ] Automatic logoff (§164.312(a)(2)(iii)) - Addressable
+      ### Implementation Notes
+      [Specific guidance for their stack/architecture]
+  addressable_not_optional:
+    resident_on:
+    - draft_response
+    traces_to:
+    - r65
+    template: |
+      Do not treat addressable specifications as optional. "Addressable" does NOT mean optional: you must either implement the specification or formally document why you did not and what equivalent alternative you implemented instead.
+  media_notification_additional:
+    resident_on:
+    - draft_response
+    traces_to:
+    - r70
+    template: |
+      Provide media notification in addition to, not instead of, individual notification (and HHS notification). Media notification is required when a breach affects 500 or more residents of a state or jurisdiction, without unreasonable delay and within 60 calendar days of discovery.
+tools:
+  read_file:
+    surface: OBSERVE
+    serves:
+    - load_references
+    traces_to:
+    - r3
+    - r5
+    - r7
+    - r12
+    - r109
+    - r110
+    effects:
+    - fs:read(references)
+  load_references_tool:
+    sig: (request_kind) -> str
+    surface: OBSERVE
+    traces_to:
+    - r3
+    - r5
+    - r7
+    - r12
+    - r109
+    - r110
+    effects:
+    - fs:read(references)
+    doc: 'Return the paths of reference files to load: privacy-rule.md for rights/disclosures/NPP,
+      security-rule.md for technical advice, breach-notification.md for breach questions,
+      templates.md for document generation; all relevant files for broad requests.'
+    body: |
+      def load_references_tool(request_kind: str) -> str:
+          kind = (request_kind or "").lower()
+          files = []
+          if "all" in kind or "broad" in kind:
+              files = ["privacy-rule.md", "security-rule.md", "breach-notification.md", "templates.md"]
+          else:
+              if "privacy" in kind:
+                  files.append("privacy-rule.md")
+              if "security" in kind or "technical" in kind:
+                  files.append("security-rule.md")
+              if "breach" in kind:
+                  files.append("breach-notification.md")
+              if "template" in kind or "generate" in kind:
+                  files.append("templates.md")
+          return "\n".join("references/" + f for f in files)
+  write_file:
+    surface: ACT·artifact
+    serves:
+    - emit_review
+    - emit_technical_assessment
+    traces_to:
+    - r6
+    - r13
+walker:
+  name: HipaaCompliance
+  carries:
+    task:
+      type: str
+      role: input
+    request_kind:
+      type: str
+      produced_by: classify_request
+    entity_scope:
+      type: str
+      produced_by: identify_scope
+    reference_list:
+      type: str
+      produced_by: load_references
+    answer_md:
+      type: str
+      produced_by: draft_response
+    review_file:
+      type: str
+      produced_by: emit_review
+    technical_file:
+      type: str
+      produced_by: emit_technical_assessment
+nodes:
+- id: classify_request
+  type: SELECT
+  reads:
+  - task
+  writes:
+  - request_kind
+  traces_to:
+  - r2
+  - r3
+  - r40
+  - r62
+  - r96
+  - r97
+  - r104
+  - r129
+  - r134
+  doc: |-
+    Classify the request as one of: compliance review, template generation, technical safeguards, education, breach, privacy, or broad (all relevant files). Output a short label string.
+    PROHIBITION (r40): Never hardcode credentials; use secrets management.
+    PROHIBITION (r62): Require an MDM/EMM solution if devices access ePHI.
+    PROHIBITION (r96): Provide remote wipe capability for mobile/BYOD devices.
+    PROHIBITION (r97): Enforce screen lock on mobile/BYOD devices.
+    PROHIBITION (r104): Use a WAF for public-facing applications handling ePHI.
+    PROHIBITION (r129): Use encrypted storage on mobile/BYOD devices.
+    PROHIBITION (r134): Always check state law, since HIPAA sets only a floor.
+  owner: model
+- id: identify_scope
+  type: SELECT
+  reads:
+  - task
+  writes:
+  - entity_scope
+  traces_to:
+  - r4
+  - r16
+  - r40
+  - r62
+  - r96
+  - r97
+  - r104
+  - r129
+  - r134
+  doc: |-
+    Identify whether the subject is a Covered Entity, Business Associate, subcontractor, or neither. Output only the label.
+    PROHIBITION (r40): Never hardcode credentials; use secrets management.
+    PROHIBITION (r62): Require an MDM/EMM solution if devices access ePHI.
+    PROHIBITION (r96): Provide remote wipe capability for mobile/BYOD devices.
+    PROHIBITION (r97): Enforce screen lock on mobile/BYOD devices.
+    PROHIBITION (r104): Use a WAF for public-facing applications handling ePHI.
+    PROHIBITION (r129): Use encrypted storage on mobile/BYOD devices.
+    PROHIBITION (r134): Always check state law, since HIPAA sets only a floor.
+  owner: model
+- id: load_references
+  type: OBSERVE
+  op: load_references_tool
+  tool: load_references_tool
+  reads:
+  - request_kind
+  writes:
+  - reference_list
+  traces_to:
+  - r3
+  - r5
+  - r7
+  - r12
+  - r109
+  - r110
+  doc: Select the reference files to load based on the request kind; load all relevant
+    files for broad requests.
+  owner: code
+- id: draft_response
+  type: GENERATE
+  reads:
+  - task
+  - entity_scope
+  - reference_list
+  writes:
+  - answer_md
+  traces_to:
+  - r1
+  - r6
+  - r8
+  - r9
+  - r10
+  - r11
+  - r13
+  - r14
+  - r15
+  - r16
+  - r17
+  - r19
+  - r24
+  - r25
+  - r27
+  - r28
+  - r30
+  - r32
+  - r33
+  - r65
+  - r40
+  - r62
+  - r96
+  - r97
+  - r104
+  - r129
+  - r134
+  doc: |-
+    Produce the answer in the requested mode using the loaded references. Always include the disclaimer. For generated documents use [ORGANIZATION NAME] and [EFFECTIVE DATE] placeholders, cite the specific CFR section per clause as 45 CFR §164.[section], and mark required vs addressable/recommended. For education lead with a plain-language summary then regulatory detail, with context-relevant examples, clarifying Covered Entity vs Business Associate vs Neither. For technical advice state audit logs must capture who accessed what PHI, when and from where; document reasoning if not implementing addressable encryption; addressable does not mean optional; a BAA is still required with cloud providers. Never present NPRM provisions as requirements. Never present vacated reproductive health disclosure restrictions as current law; check state law. Presume an incident is a breach unless low probability of compromise is demonstrated. Never overstate certainty; recommend legal counsel when in doubt.
+    PROHIBITION (r40): Never hardcode credentials; use secrets management.
+    PROHIBITION (r62): Require an MDM/EMM solution if devices access ePHI.
+    PROHIBITION (r96): Provide remote wipe capability for mobile/BYOD devices.
+    PROHIBITION (r97): Enforce screen lock on mobile/BYOD devices.
+    PROHIBITION (r104): Use a WAF for public-facing applications handling ePHI.
+    PROHIBITION (r129): Use encrypted storage on mobile/BYOD devices.
+    PROHIBITION (r134): Always check state law, since HIPAA sets only a floor.
+  owner: model
+- id: emit_review
+  type: ACT
+  op: write_file
+  tool: write_file
+  surface: artifact
+  reads:
+  - answer_md
+  writes:
+  - review_file
+  traces_to:
+  - r6
+  doc: Write the structured HIPAA Compliance Review deliverable (answer_md) to a file.
+  owner: code
+- id: emit_technical_assessment
+  type: ACT
+  op: write_file
+  tool: write_file
+  surface: artifact
+  reads:
+  - answer_md
+  writes:
+  - technical_file
+  traces_to:
+  - r13
+  doc: Write the HIPAA Technical Assessment deliverable (answer_md) to a file.
+  owner: code
+- id: done
+  type: RETURN
+  traces_to:
+  - r1
+  owner: code
+edges:
+- from: classify_request
+  to: identify_scope
+  modality: mandatory
+- from: identify_scope
+  to: load_references
+  modality: mandatory
+- from: load_references
+  to: draft_response
+  modality: mandatory
+- from: draft_response
+  to: emit_review
+  modality: mandatory
+- from: emit_review
+  to: emit_technical_assessment
+  modality: mandatory
+- from: emit_technical_assessment
+  to: done
+  modality: mandatory
+constraints:
+- id: refs_before_draft
+  kind: require_before
+  before: load_references
+  after: draft_response
+  traces_to:
+  - r5

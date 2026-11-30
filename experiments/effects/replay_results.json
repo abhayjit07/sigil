@@ -1,0 +1,194 @@
+[
+ {
+  "skill": "grep_summary",
+  "task": 0,
+  "mode": "seq",
+  "median": 6.46,
+  "speedup": 1.0,
+  "ideal": 1.3763617369249883,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "grep_summary",
+  "task": 0,
+  "mode": "carries",
+  "median": 4.701,
+  "speedup": 1.37417570729632,
+  "ideal": 1.3763617369249883,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "grep_summary",
+  "task": 0,
+  "mode": "effects",
+  "median": 4.702,
+  "speedup": 1.3738834538494258,
+  "ideal": 1.3763617369249883,
+  "achieved": 0.9981993955447357,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "hipaa-compliance",
+  "task": 0,
+  "mode": "seq",
+  "median": 21.259,
+  "speedup": 1.0,
+  "ideal": 1.1184467517070216,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "hipaa-compliance",
+  "task": 0,
+  "mode": "carries",
+  "median": 19.03,
+  "speedup": 1.1171308460325802,
+  "ideal": 1.1184467517070216,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "hipaa-compliance",
+  "task": 0,
+  "mode": "effects",
+  "median": 19.031,
+  "speedup": 1.1170721454469026,
+  "ideal": 1.1184467517070216,
+  "achieved": 0.9987709685257514,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "hipaa-compliance",
+  "task": 1,
+  "mode": "seq",
+  "median": 27.561,
+  "speedup": 1.0,
+  "ideal": 1.1011747123998479,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "hipaa-compliance",
+  "task": 1,
+  "mode": "carries",
+  "median": 25.04,
+  "speedup": 1.1006789137380193,
+  "ideal": 1.1011747123998479,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "hipaa-compliance",
+  "task": 1,
+  "mode": "effects",
+  "median": 25.036,
+  "speedup": 1.1008547691324493,
+  "ideal": 1.1011747123998479,
+  "achieved": 0.9997094527654914,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   3
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "writing-plans",
+  "task": 0,
+  "mode": "seq",
+  "median": 15.569,
+  "speedup": 1.0,
+  "ideal": 1.0002190115324496,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   2
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "writing-plans",
+  "task": 0,
+  "mode": "carries",
+  "median": 15.569,
+  "speedup": 1.0,
+  "ideal": 1.0002190115324496,
+  "achieved": null,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   2
+  ],
+  "guard": [],
+  "errors": []
+ },
+ {
+  "skill": "writing-plans",
+  "task": 0,
+  "mode": "effects",
+  "median": 15.572,
+  "speedup": 0.9998073465193938,
+  "ideal": 1.0002190115324496,
+  "achieved": 0.999588425126588,
+  "correct": 5,
+  "runs": 5,
+  "calls": [
+   2
+  ],
+  "guard": [],
+  "errors": []
+ }
+]

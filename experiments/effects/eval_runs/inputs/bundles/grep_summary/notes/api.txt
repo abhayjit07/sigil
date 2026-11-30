@@ -1,0 +1,3 @@
+TODO: add retry with backoff to the payment client
+The user service is stable.
+TODO: document the rate-limit headers

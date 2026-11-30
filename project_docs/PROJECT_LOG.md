@@ -428,6 +428,110 @@ Sequential runs take 2.04–2.06 s for two steps and 3.05–3.08 s for three. Pa
 - **[EVALUATION_PLAN.md](EVALUATION_PLAN.md)** now points to the 3-hour version, and the full version is kept for reference.
 - **Status:** planned, not started. Waiting on the prerequisites listed in the plan (commit, `claude` login, approval of the 3 skills).
 
+### 2026-11-30: 3-hour evaluation run, on Sonnet (Vinay, with Claude Code)
+
+Runs [EVALUATION_PLAN_3H.md](EVALUATION_PLAN_3H.md) Phases 0–3 plus the ordering audit (proposal step 5, measurement). Nothing committed yet.
+
+**Budget incident first (2026-11-29, 23:20–23:28).**
+- Three compiles were started in parallel on `claude-cc/opus`: `hipaa-compliance`, `data-privacy-expert` and `soc2-system-description`. They exhausted the Claude Code subscription's session limit, the CLI returned 429 "session limit · resets 1:50am", and all three failed with no IR.
+- The calls were not counted, because the adapter runs `claude -p --no-session-persistence` and nothing logs them. Roughly 10–25 Opus calls were made.
+- **What changed as a result:**
+  - The frontier tier is now `claude-cc/sonnet` (`SIGIL_CLAUDE_FRONTIER`) and the small tier stays `claude-cc/haiku`.
+  - One paid step runs at a time.
+  - Every call goes through a counting shim with a hard cap (below).
+  - `data-privacy-expert` and `soc2` are dropped.
+
+**Tooling added (`experiments/effects/`, all new, untracked):**
+- **`census.jac`:** a data dump per IR, with no model calls. It records:
+  - `extract_concurrency` (stages, issues, opportunities, dlp, stage_guards) and the chain segments;
+  - every node's effects with `src` / `param` / `why`, and every tool's `infer_effects_explained`;
+  - the stages the lowering emits and its alias guards;
+  - the analysis and lowering time.
+  
+  Fix along the way: `default=str` in a `json.dumps` call does not parse, because `default` is a Jac keyword; it needs a backtick.
+- **`census_report.py`:** aggregates the dump into `census.md` and writes the `tools.jsonl` the tracer reads.
+- **`trace_effects.py`:** the Phase 1 tracer. Each tool body runs once, in a `python3 -I` subprocess inside a temp dir, under `sys.addaudithook`. Writes outside the sandbox, subprocesses and network access are recorded and denied.
+- **`replay_runner.jac` + `replay_eval.py`:** record/replay through byLLM's `invoke(mt_run)` seam.
+  - The key is the md5 of the prompt messages; the parsed value and the latency are pickled.
+  - The model comes from `EVAL_MODEL`, default `claude-cc/sonnet`.
+  - `report` now reads both the old `stages_ge2` and the new `conc.stages` census formats.
+- **`call_summary.py`:** turns the shim's captured stream-json into one line per call (model, duration, tokens, error) in `eval_runs/calls.jsonl`.
+- **Counting shim** (`eval_runs/inputs/claude-count.sh`, wired in through `SIGIL_CLAUDE_BIN`):
+  - logs every `claude -p`, refuses calls past `CLAUDE_COUNT_CAP`, and from the second compile onwards saves each call's raw output;
+  - raw outputs stay in the scratchpad (6 MB); only the summaries are in the repo.
+- **All artifacts are in `experiments/effects/eval_runs/`:**
+  - `hipaa/`: the Sonnet-compiled AG-IR, plus its census and trace;
+  - `lowered/`: all 4 skills × seq/carries/effects `.jac`;
+  - `recordings/`: `.pkl` answers, record/replay rows, and `smoke.json`;
+  - `logs/`: compile logs with the account redacted, per-run call logs and refusals, and the tail of the error for the failed graph-store save;
+  - `inputs/`: eval configs, task bundles and the shim.
+
+**Model calls, exact (all `claude-sonnet-5-5`):**
+
+| Step | Calls | Notes |
+|---|---|---|
+| `hipaa` compile, attempt 1 | 30 + 3 refused | Hit the cap of 30, no IR |
+| Recording attempt 1 | 15 + 6 refused | See finding 3 |
+| `writing-plans` record | 2 | |
+| `hipaa` compile, attempt 2 | 46 | Cap 55. 213k output tokens, 1014 s of model time. IR written, then the save failed (finding 2). |
+| `hipaa` record, 2 tasks | 6 | |
+| Live smoke runs | 6 | |
+| **Total** | **105** | Plus the earlier ~10–25 Opus calls |
+
+**Results.** Tasks were written by us. Replays: 5 runs × 3 modes at latency scale 1.0, with stage launch order shuffled in the parallel modes. Correct means the same report and output files as the first seq replay.
+
+| Skill | Parallel stage | seq s | effects s | Speedup | Ideal | Correct (seq/carries/effects) |
+|---|---|---|---|---|---|---|
+| grep_summary | extract_path ∥ extract_pattern (2 model) | 6.46 | 4.70 | **1.37×** | 1.38× | 5/5, 5/5, 5/5 |
+| hipaa-compliance #0 | classify_request ∥ identify_scope (2 model) | 21.26 | 19.03 | **1.12×** | 1.12× | 5/5, 5/5, 5/5 |
+| hipaa-compliance #1 | same | 27.56 | 25.04 | **1.10×** | 1.10× | 5/5, 5/5, 5/5 |
+| writing-plans | verify ∥ save (2 code) | 15.57 | 15.57 | 1.00× | 1.00× | 5/5, 5/5, 5/5 |
+
+- Geometric-mean speedup: **1.14×** over 4 tasks. Achieved speedup equals the ideal in every case.
+- Speedups are small because each skill has at most one 2-wide stage, and the long `draft_response` / `write_tasks` / `summarize` calls stay on the critical path.
+- **Live smoke run (effects mode):** grep_summary 9.3 s and hipaa #0 21.8 s. Both completed, with the same call counts as their recordings (3 and 3).
+- **Phase 0, census of 10 IRs (61 nodes):**
+  - 4 stages, all 2 wide, holding 8 / 61 steps (13.1%); all 4 are lowered as flow/wait, and 0 needed a runtime alias guard;
+  - 0 hard and 0 advisory G6_PAR notes, and 0 nodes defaulted to unknown;
+  - 7 DLP candidates, all in csv-clean, none lowered yet;
+  - analysis takes ≤ 2.5 ms per IR, and lowering ≤ 26 ms (repo IRs) or 322 ms (hipaa).
+- **Phase 1, tracer on 26 code tools:**
+  - **0 / 26 unsound**, 0 inferred unknown;
+  - 3 tools raised on the synthetic input, but their events up to the error were still checked;
+  - imprecision: 6 tools get a `*` target where a param-derived path was available. Example: `read_input_csv` opens `input_csv_path = task_input_path`.
+- **Ordering audit:** none of the 4 parallel pairs violates an order the SKILL.md states.
+  - grep_summary and contact_to_csv: the paired steps read only `task` or independent carries.
+  - hipaa: `classify_request` and `identify_scope` both read only `task`, and the skill's "identify scope" step has no data dependence on the classification.
+  - writing-plans: SKILL.md has no "verify before save" rule, and `save` does not read `plan_ok`. The sequential program saves even when `plan_ok=False`, as the recorded run shows. So the adherence risk noted in the 2026-11-29 plan does not arise.
+
+**Findings, by severity:**
+1. **Precision: effect targets bind by position, not by the lowering's argument binding (finding 4 of the review, still open; now seen on a real compiled skill).**
+   - In hipaa, `emit_review` and `emit_technical_assessment` both get `fs:write(answer_md)`, where `answer_md` is the *content* carry. The lowered code writes two different files: `_outname(task, "review_file.out")` and `_outname(task, "technical_file.out")` (`eval_runs/lowered/hipaa-compliance.effects.jac`, lines 2208 and 2214).
+   - So effects mode serialized a pair that carries-only ran in parallel, correctly (5/5).
+   - This is sound but conservative, and costs nothing here (fast code steps).
+2. **Upstream: the compile's graph save lost its connection.**
+   - Attempt 2 finished the IR, wrote `agent.agir`, then failed in `_persist` (`src/sigil.jac:111`, `reg +>:Crystallized:+> tg`) with `PgWireError 08006 "connection lost mid-transaction; retry"`. No `agent.jac` was ejected.
+   - The 46-call compile has no resume, so a retry would have cost about 46 more calls. We lowered the saved IR ourselves instead.
+   - Evidence: `eval_runs/logs/hipaa_attempt2_error_tail.txt`.
+3. **Cost: one slot looped 12+ CLI calls.**
+   - In contact_to_csv, the `extract_contact` slot (EXTRACT returning the `ExtractContactOut` object) made 12 CLI calls inside one byLLM `invoke` in 37 s, then hit the cap. writing-plans in the same batch got the refusals.
+   - The outputs were not captured then, so the cause is unknown: byLLM retrying, or re-asking on a structured answer it could not parse. contact_to_csv was dropped.
+   - Next: rerun with the shim's output capture, cap 5.
+4. **Cost: a raise2 compile of a 9 KB skill takes 46 Sonnet calls and 213k output tokens.** One call's output was 245 KB. Our first estimate was 15–40 calls.
+5. **Measurement limits.**
+   - The tasks are ours (1–2 per skill), so n = 4 tasks.
+   - Replay reproduces recorded latencies, not live variance.
+   - The tracer uses one synthetic input per tool.
+   - The "Guard" column of the report is empty because the progress trace has no `ilp` events.
+
+**Still to do:**
+- the contact_to_csv loop (finding 3);
+- target binding through `_bind_arg_list` (finding 1);
+- DLP lowering for the csv-clean candidates (tomorrow's plan);
+- more tasks per skill;
+- removing the `$S/main-wt` worktree;
+- committing `experiments/effects/` when asked.
+
 ## Files touched so far
 
 | Area | Files |
@@ -440,3 +544,4 @@ Sequential runs take 2.04–2.06 s for two steps and 3.05–3.08 s for three. Pa
 | Repo docs | `CLAUDE.md` (effect switches, benchmark command, annex test counts) |
 | Agent instructions | `CLAUDE.md`, `AGENTS.md` |
 | Evaluation | `project_docs/EVALUATION_PLAN.md`, `EVALUATION_PLAN_3H.md`, `experiments/effects/` |
+| Evaluation run (2026-11-30) | `experiments/effects/census.jac`, `census_report.py`, `trace_effects.py`, `replay_runner.jac`, `replay_eval.py`, `call_summary.py`, `census.md`, `census_raw.jsonl`, `trace.md`, `trace.json`, `replay_results.md`, `replay_results.json`, `eval_runs/` |

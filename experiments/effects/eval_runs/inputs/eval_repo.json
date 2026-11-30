@@ -1,0 +1,9 @@
+{"work": "$SCRATCH/eval/work",
+ "skills": {
+  "grep_summary": {"ir": "/Users/srisatyavinay/Library/Mobile Documents/com~apple~CloudDocs/U-M/U-M Courses/AC/sigil/docs/reference/agir-cookbook/grep_summary.agir", "bundle": "$SCRATCH/eval/bundles/grep_summary",
+     "tasks": ["Search the notes directory for the regex TODO and write a short summary of what the matches show to summary.txt"]},
+  "contact_to_csv": {"ir": "/Users/srisatyavinay/Library/Mobile Documents/com~apple~CloudDocs/U-M/U-M Courses/AC/sigil/docs/reference/agir-cookbook/contact_to_csv.agir", "bundle": "$SCRATCH/eval/bundles/contact_to_csv",
+     "tasks": ["Add Ada Lovelace (ada@analytical.org, Analytical Engines Ltd) to contacts.csv"]},
+  "writing-plans": {"ir": "/Users/srisatyavinay/Library/Mobile Documents/com~apple~CloudDocs/U-M/U-M Courses/AC/sigil/examples/writing-plans/writing-plans.agir", "bundle": "$SCRATCH/eval/bundles/writing-plans",
+     "tasks": ["Add a --dry-run flag to a small Python CLI that deletes log files older than N days; keep the plan to two tasks"]}
+ }}

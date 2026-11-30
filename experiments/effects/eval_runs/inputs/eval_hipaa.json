@@ -1,0 +1,13 @@
+{
+ "work": "$SCRATCH/eval/work",
+ "skills": {
+  "hipaa-compliance": {
+   "ir": "/Users/srisatyavinay/Library/Mobile Documents/com~apple~CloudDocs/U-M/U-M Courses/AC/sigil/experiments/effects/eval_runs/hipaa/hipaa-compliance.agir",
+   "bundle": "$SCRATCH/eval/skills/hipaa-compliance",
+   "tasks": [
+    "Review this system design for HIPAA compliance: a patient-intake web app stores names, birth dates and diagnoses in an unencrypted S3 bucket; all front-desk staff share one admin login; access logs are kept for 30 days.",
+    "We are building a telehealth app. What technical safeguards does HIPAA require for storing and transmitting ePHI, and does texting appointment reminders that include the diagnosis comply?"
+   ]
+  }
+ }
+}

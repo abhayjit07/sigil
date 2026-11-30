@@ -1,0 +1,299 @@
+[
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "read_input_csv",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_i0740url/task_input_path.txt"
+   ]
+  ],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "apply_header_rename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "drop_empty_rows",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "write_cleaned_csv",
+  "inferred": [
+   "fs:write(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/private/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_mwwiq_t7/cleaned.csv"
+   ]
+  ],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "re_read_output_csv",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace__mb5ya39/cleaned_csv_path.txt"
+   ]
+  ],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "check_parses_with_header",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_header_regex",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_header_uniqueness",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_column_count_equal",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "ValueError: invalid literal for int() with base 10: '/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_rquxe90h/input_col_count.txt'",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_row_count_equals_input_minus_empty",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "ValueError: invalid literal for int() with base 10: 'sample'",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_headers_match_proposed_order",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verification_gate",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/writing-plans/writing-plans.agir",
+  "tool": "assemble_plan",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/writing-plans/writing-plans.agir",
+  "tool": "verify_has_tasks",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/writing-plans/writing-plans.agir",
+  "tool": "save_plan",
+  "inferred": [
+   "fs:write(*)",
+   "fs:write(path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_c0kbk79p"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_c0kbk79p/path.txt"
+   ]
+  ],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/bug_report.agir",
+  "tool": "render_bug_report",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "AttributeError: 'str' object has no attribute 'get'",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/confirm_delete.agir",
+  "tool": "extract_glob_pattern",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/confirm_delete.agir",
+  "tool": "list_matches",
+  "inferred": [
+   "fs:read(glob_pattern)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "sample"
+   ]
+  ],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/confirm_delete.agir",
+  "tool": "parse_confirmation",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/confirm_delete.agir",
+  "tool": "delete_files",
+  "inferred": [
+   "fs:read(*)",
+   "fs:write(*)"
+  ],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/contact_to_csv.agir",
+  "tool": "find_csv_filename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/contact_to_csv.agir",
+  "tool": "build_csv_row",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/contact_to_csv.agir",
+  "tool": "append_file",
+  "inferred": [
+   "fs:write(*)",
+   "fs:write(path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_wwl3dh8r"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_wwl3dh8r/path.txt"
+   ]
+  ],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/md_to_text.agir",
+  "tool": "md_to_text",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/word_frequency.agir",
+  "tool": "count_top_words",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ },
+ {
+  "ir": "/Users/srisatyavinay/Library/Mobile Documents/com~apple~CloudDocs/U-M/U-M Courses/AC/sigil/experiments/effects/eval_runs/hipaa/hipaa-compliance.agir",
+  "tool": "load_references_tool",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "misses": []
+ }
+]

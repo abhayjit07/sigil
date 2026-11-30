@@ -1,0 +1,9 @@
+{
+ "writing-plans#0": {
+  "t": 15.538,
+  "wall": 18.66,
+  "error": "",
+  "calls": 2,
+  "report": "WritingPlans | plan_file=plan_file.out | plan_ok=False"
+ }
+}

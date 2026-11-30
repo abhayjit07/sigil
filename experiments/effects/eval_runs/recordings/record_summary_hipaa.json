@@ -1,0 +1,16 @@
+{
+ "hipaa-compliance#0": {
+  "t": 21.232,
+  "wall": 24.84,
+  "error": "",
+  "calls": 3,
+  "report": "HipaaCompliance review_file=## HIPAA Compliance Review\n\n**Scope:** Covered Entity (the intake app is used by the CE; if a vendor hosts or operates it, that vendor is likely a Business Associate and a "
+ },
+ "hipaa-compliance#1": {
+  "t": 27.52,
+  "wall": 30.34,
+  "error": "",
+  "calls": 3,
+  "report": "HipaaCompliance review_file=## HIPAA Technical Assessment: Telehealth App (Storing/Transmitting ePHI; Appointment Reminder Texting)\n\n**Plain-language summary:** HIPAA's Security Rule requires you to p"
+ }
+}

@@ -1,0 +1,3 @@
+Migrations run nightly.
+TODO: add an index on orders.created_at
+FIXME: the vacuum job overlaps with backups

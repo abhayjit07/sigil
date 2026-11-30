@@ -1,0 +1,9 @@
+{
+ "grep_summary#0": {
+  "t": 6.436,
+  "wall": 10.06,
+  "error": "",
+  "calls": 3,
+  "report": "GrepSummarizeDir | out_file=summary.txt"
+ }
+}

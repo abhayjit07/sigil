@@ -1,0 +1,1 @@
+TODO: dark-mode contrast on the settings page
