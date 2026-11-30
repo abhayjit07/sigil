@@ -247,6 +247,20 @@ This entry was written afterwards, from the commit's diff. The commit itself add
 - Findings 3, 4 and 6.
 - `_stage_call_info` is still nested inside `_emit_walker`.
 
+### 2026-11-29: Evaluation plan (Vinay)
+
+- **New [EVALUATION_PLAN.md](EVALUATION_PLAN.md)** sets out how we will measure the effect-parallel lowering. It is based on the proposal's metrics (wall-clock time, correctness over 5+ runs under random stage orders, and the carries-only ablation) and on the SIGIL paper's evaluation (adherence on 11 compliance skills, runtime tokens, SkillsBench pass rate). Our claim: lower latency, without regressing on what the paper measures.
+- **Phases:**
+  1. a static census of how much parallelism compiled skills expose;
+  2. a tracer check (`sys.addaudithook`) of inferred effects, for soundness and precision (proposal step 5);
+  3. record-and-replay runs, for deterministic correctness and timing, including achieved against ideal speedup;
+  4. live runs for tokens, SkillsBench pass rate and Skill Adherence;
+  5. ablations.
+- **Models:** compile with `claude-cc/opus` on the Claude Code subscription. Time runs with API models through OpenRouter (a small model and a strong one). Avoid `claude-cc` and local Ollama for timing.
+- **Main risk recorded:** reordering steps that the skill prescribes in sequence could lower adherence. `writing-plans` now runs `verify` alongside `save`.
+- **Why it was written:** a review of what `experiments/effects/bench.py` shows. It is synthetic: each step sleeps 1 s, so its 2× and 3× speedups are guaranteed by construction. It validates the mechanism and the ablation, but measures no real-world improvement.
+- **Status:** planned; nothing implemented.
+
 ## Files touched so far
 
 | Area | Files |
@@ -257,3 +271,4 @@ This entry was written afterwards, from the commit's diff. The commit itself add
 | Front end | `src/compiler/ai/flows.jac`, `author_direct.jac`, `assemble.jac` |
 | Contract | `src/contracts/agir-standard.md`, `agir-primitives.md` |
 | Agent instructions | `CLAUDE.md`, `AGENTS.md` |
+| Evaluation | `project_docs/EVALUATION_PLAN.md`, `experiments/effects/` |
