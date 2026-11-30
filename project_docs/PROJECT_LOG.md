@@ -532,6 +532,29 @@ Runs [EVALUATION_PLAN_3H.md](EVALUATION_PLAN_3H.md) Phases 0–3 plus the orderi
 - removing the `$S/main-wt` worktree;
 - committing `experiments/effects/` when asked.
 
+**Progress against the proposal (updated after this run; replaces the table in the 6a38a6a entry for current status)**
+
+| Step | Status | Notes |
+|---|---|---|
+| 1. Infer effects statically | **Done for Python and shell bodies** | Unchanged. The tracer found 0 / 26 unsound. Targets fall back to `*` for 6 tools where a param-derived path exists. |
+| 2. Add effect edges | **Done; target binding imprecise** | Unchanged. Targets bind by position, not through `_bind_args`, which causes a false conflict in hipaa (finding 1). |
+| 3. Schedule into stages | **Done** | Unchanged. |
+| 4. Lower to Jac | **Done for ILP stages; parallel map not started** | Unchanged. 7 DLP candidates (csv-clean) are waiting for the parallel map. PARALLEL isolation is still cosmetic. |
+| 5. Validate and measure | **Mostly done** | Done: census; tracer against *inferred* effects; record/replay on real Sonnet answers (4 tasks, 3 modes, 5 shuffled runs, 60/60 correct, geometric mean 1.14×); live smoke runs; ordering audit. Missing: a tracer check of *declared* effects (`p1_declared_lie` still races); more tasks and skills; a carries-only run that shows a real lost update on a compiled skill (only the synthetic p8/p11 show it). |
+
+### 2026-11-30: Final project report (Vinay, with Claude Code)
+
+- **New `project_docs/report/`:** `main.tex`, `references.bib` and the built `main.pdf`, 5 pages including references.
+  - It uses the ACM conference proceedings template (`\documentclass[sigconf,nonacm]{acmart}`), the same class as the Overleaf "ACM Conference Proceedings: new master template". The folder uploads to Overleaf as is.
+  - Sections: introduction, background, methodology, implementation, a step-by-step worked example (`grep_summary`: AG-IR, effects, dependence graph, stages, generated stage code, timeline), evaluation (Q1–Q4), limitations and conclusion.
+  - Figures are drawn in TikZ/pgfplots: the pipeline, the `grep_summary` dependence graph, the replay timeline, the synthetic-benchmark speedups with correctness labels, and achieved vs ideal speedup on real skills. Tables cover the example's nodes and effects, the tracer check, and the real-skill replay.
+- **Sources:** the proposal, the Sigil paper (arXiv:2607.27309), this log, `experiments/effects/results.md` (synthetic benchmark, 2026-11-29 22:22 run), `census.md`, `trace.md` and `replay_results.md` (2026-11-30 run).
+- **Build and verification:** `cd project_docs/report && tectonic main.tex` gives 5 pages with no errors and no overfull boxes. I checked the pages visually by rendering them with `pdftoppm`.
+- **Corrections made while writing:**
+  - Carries-only fails in 6 of 11 probes, not 5, because p1 also races.
+  - The `hipaa` drafting call takes 16–21 s.
+- **Claims are kept to measured data.** The report says the speedup comes from the parallel lowering and that effects only remove parallelism. It also says no compiled skill has yet shown a carries-only race.
+
 ## Files touched so far
 
 | Area | Files |
@@ -544,4 +567,5 @@ Runs [EVALUATION_PLAN_3H.md](EVALUATION_PLAN_3H.md) Phases 0–3 plus the orderi
 | Repo docs | `CLAUDE.md` (effect switches, benchmark command, annex test counts) |
 | Agent instructions | `CLAUDE.md`, `AGENTS.md` |
 | Evaluation | `project_docs/EVALUATION_PLAN.md`, `EVALUATION_PLAN_3H.md`, `experiments/effects/` |
+| Report (2026-11-30) | `project_docs/report/main.tex`, `references.bib`, `main.pdf` |
 | Evaluation run (2026-11-30) | `experiments/effects/census.jac`, `census_report.py`, `trace_effects.py`, `replay_runner.jac`, `replay_eval.py`, `call_summary.py`, `census.md`, `census_raw.jsonl`, `trace.md`, `trace.json`, `replay_results.md`, `replay_results.json`, `eval_runs/` |

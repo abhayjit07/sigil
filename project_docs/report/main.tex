@@ -1,0 +1,357 @@
+%% CSE 583 final project report -- ACM conference proceedings template (acmart, sigconf).
+%% Build: tectonic main.tex   (or upload this folder to Overleaf).
+\documentclass[sigconf,nonacm]{acmart}
+
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,patterns,calc,fit}
+\usepackage{listings}
+\usepackage{booktabs}
+
+\lstdefinestyle{jac}{
+  basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!40}, xleftmargin=2pt, xrightmargin=2pt,
+  morekeywords={flow,wait,visit,def,can,with,entry,for,if,elif,in,try,except,raise,has,not},
+  keywordstyle=\bfseries, commentstyle=\itshape\color{black!60}, morecomment=[l]{\#}}
+\lstdefinestyle{yaml}{
+  basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true,
+  breaklines=true, frame=single, framerule=0.3pt, rulecolor=\color{black!40},
+  xleftmargin=2pt, xrightmargin=2pt}
+
+\definecolor{cseq}{HTML}{9E9E9E}
+\definecolor{ccar}{HTML}{E69F00}
+\definecolor{ceff}{HTML}{0072B2}
+\definecolor{cideal}{HTML}{56B4E9}
+
+\begin{document}
+\sloppy\emergencystretch=2em
+
+\title{Parallelizing AG-IR with Effect Inference}
+\subtitle{Making Sigil's compiled agent programs run in parallel, safely}
+
+\author{Abhayjit Singh Gulati}
+\affiliation{\institution{University of Michigan}\city{Ann Arbor}\state{MI}\country{USA}}
+\author{Adithyan Raja}
+\affiliation{\institution{University of Michigan}\city{Ann Arbor}\state{MI}\country{USA}}
+\author{Shankhanil Borthakur}
+\affiliation{\institution{University of Michigan}\city{Ann Arbor}\state{MI}\country{USA}}
+\author{Sri Satya Vinay Venneti}
+\affiliation{\institution{University of Michigan}\city{Ann Arbor}\state{MI}\country{USA}}
+
+\renewcommand{\shortauthors}{Gulati, Raja, Borthakur, Venneti}
+
+\begin{abstract}
+Sigil compiles a natural-language agent skill (\texttt{SKILL.md}) into a typed intermediate representation, AG-IR, and lowers it deterministically to a Jac program. That program runs every step in the order the author wrote it, even when steps are independent and each one is a multi-second LLM call. Sigil's existing concurrency pass already finds independent steps, but it only looks at \emph{carries} (the data passed between steps), so it cannot see two steps that write the same file, and it never lowers what it finds. We add a small effect system to the compiler: static inference of file, network, environment, process and in-place carry effects from tool code, with unknown code treated as ``may touch anything''; a dependence graph that merges carry dependences (RAW, WAR, WAW) with effect conflicts and runtime alias guards; and a lowering that runs each independent stage on Jac's \texttt{flow}/\texttt{wait} thread pool while keeping each step's full sequential code. On a synthetic benchmark the carries-only ablation loses updates in 6 of 11 probes, while the effect-aware lowering is correct in every probe except one whose declared effects lie. On real compiled skills, replayed with recorded Claude Sonnet answers, the lowering is correct in 60/60 shuffled runs and reaches its ideal speedup, 1.10--1.37$\times$ (geometric mean 1.14$\times$). A sandboxed tracer found no effect the inference missed in 26 tool bodies.
+\end{abstract}
+
+\keywords{effect systems, automatic parallelization, LLM agents, intermediate representations, skill compilation}
+
+\maketitle
+
+%% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Agent \emph{skills} package a reusable procedure as a markdown file: which tools to use, which steps to follow and in what order. Sigil~\cite{sigil,sigilrepo} treats such a skill as source code. A compile-time model recovers the skill's requirements and builds an AG-IR, a typed graph of instructions from a small Agent Instruction Set (AIS); Sigil validates the graph and lowers it, with fixed rules and no model calls, into a Jac~\cite{mtp} program that runs the procedure. Compiled harnesses follow the skill far more reliably than an agent reading the markdown (up to 100\% mean adherence against 26--54\%) and use fewer tokens~\cite{sigil}. Latency is the remaining gap: the generated program is a sequential chain, and its semantic steps (SELECT, EXTRACT, GENERATE) are LLM calls that each take seconds.
+
+Many of those steps are independent. Upstream Sigil's \texttt{extract\_concurrency} pass already packs a chain into \emph{stages} of steps with no data dependence between them, but (i) the stages are only reported as advisory warnings and nothing is lowered, and (ii) the pass only tracks carries. Carries track data, not the world: two steps that both rewrite \texttt{output.json} share no carry, so a carries-only analysis would happily run them together and lose an update.
+
+This project closes both gaps, following the five steps of our proposal: (1) infer effects statically, (2) add effect edges to the dependence graph, (3) schedule into stages, (4) lower stages to Jac \texttt{flow}/\texttt{wait}, and (5) validate the inference with a tracer and measure speed and correctness against sequential runs, including a carries-only ablation. Our contributions are:
+\begin{itemize}
+\item an effect grammar and a static inference over Python tool bodies, shell commands and built-in tools that is sound by construction (unknown code is $\top$) (\S\ref{sec:method});
+\item a dependence analysis that adds the missing carry WAR/WAW edges, effect-conflict edges and \emph{runtime alias guards} for targets the compiler cannot prove distinct;
+\item a stage lowering that runs every step's complete sequential body in parallel, which fixed two correctness bugs of the first prototype and a late-binding race in Jac's \texttt{flow} (\S\ref{sec:impl});
+\item an evaluation with a synthetic race benchmark, a parallelism census, a sandboxed tracer, and record/replay of real compiled skills (\S\ref{sec:results}).
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Background}
+\label{sec:background}
+
+\paragraph{AIS and AG-IR.} An AIS instruction is $\langle o, R, W, \theta\rangle$: an opcode $o$, the typed values it reads ($R$) and writes ($W$), and parameters~\cite{sigil}. Opcodes are \emph{semantic} (SELECT, EXTRACT, MUTATE, GENERATE: typed LLM calls), \emph{delegated} (DELEGATE), \emph{executable} (COMPUTE: local code; OBSERVE: read an external source; ACT: cause an externally visible effect) and \emph{control} (BRANCH, LOOP, PARALLEL, CALL, RETURN). An AG-IR program connects instructions through named, typed \emph{carries}, control-flow edges, constraints, knowledge blocks and tool bindings. Tools are either built-ins (\texttt{read\_file}, \texttt{grep}, \texttt{write\_file}, \ldots) or custom tools with a Python \texttt{body} or a shell \texttt{command}.
+
+\paragraph{Lowering.} The mechanical back end turns each node into an ability of a Jac \emph{walker}; carries become walker fields, and the walker \texttt{visit}s the next node. Semantic nodes become typed \texttt{by llm} functions~\cite{mtp}, wrapped in extra per-step code: fence stripping, list clean-up, an empty-answer retry, tracing. An explicit PARALLEL node already lowers to Jac's \texttt{flow} (launch on a thread pool, returning a future) and \texttt{wait}.
+
+\paragraph{Upstream concurrency analysis.} \texttt{extract\_concurrency} computes read-after-write (RAW) carry dependences inside each linear chain and greedily packs consecutive nodes into stages. Stages of two or more steps become advisory \texttt{G6\_PAR} notes; list carries that feed a code tool become data-parallel (DLP) candidates. Nothing is lowered.
+
+\paragraph{Related work.} LLMCompiler~\cite{llmcompiler} has an LLM planner emit a task DAG at run time and executes independent function calls in parallel (up to 3.7$\times$ faster than ReAct). We instead derive parallelism at compile time from a validated IR, with no planner call and no model judgement in the scheduling decision. Effect systems~\cite{lucassen88} annotate computations with a conservative approximation of their side effects precisely so that a compiler can find scheduling freedom; our analysis is a small, first-order instance of that idea applied to agent steps.
+
+%% ---------------------------------------------------------------------------
+\section{Methodology}
+\label{sec:method}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=3mm and 3mm,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=2.5pt, minimum height=6mm},
+  new/.style={box, fill=ceff!12, draw=ceff},
+  arr/.style={-{Stealth[length=1.6mm]}}]
+\node[box] (skill) {SKILL.md};
+\node[box, right=of skill] (lift) {LIFT\\(model)};
+\node[box, right=of lift] (agir) {AG-IR};
+\node[new, below=5mm of agir] (inf) {\textbf{(1)} effect\\inference};
+\node[new, left=of inf] (dep) {\textbf{(2)} carries +\\effects graph};
+\node[new, left=of dep] (st) {\textbf{(3)} stages +\\alias guards};
+\node[new, below=5mm of st] (low) {\textbf{(4)} \texttt{flow}/\texttt{wait}\\lowering};
+\node[box, right=of low] (jac) {Jac\\program};
+\node[new, right=of jac] (val) {\textbf{(5)} tracer,\\replay};
+\draw[arr] (skill)--(lift); \draw[arr] (lift)--(agir); \draw[arr] (agir)--(inf);
+\draw[arr] (inf)--(dep); \draw[arr] (dep)--(st); \draw[arr] (st)--(low);
+\draw[arr] (low)--(jac); \draw[arr] (jac)--(val);
+\end{tikzpicture}
+\caption{Where the five proposal steps (shaded) sit in Sigil's pipeline. All of them are in the deterministic back end: no model call decides what runs in parallel.}
+\label{fig:pipeline}
+\Description{Pipeline diagram: SKILL.md to LIFT to AG-IR, then effect inference, dependence graph, stages, lowering, Jac program and validation.}
+\end{figure}
+
+Figure~\ref{fig:pipeline} shows the pipeline. Everything we add runs after the model has produced the AG-IR, so the parallel schedule is a deterministic function of the IR.
+
+\subsection{Effect grammar}
+An effect is \texttt{pure}, \texttt{proc:exec}, or \texttt{$k$:$m$($t$)} with kind $k \in \{$\texttt{fs}, \texttt{net}, \texttt{env}, \texttt{carry}$\}$, mode $m \in \{$\texttt{read}, \texttt{write}$\}$ and an optional target $t$ (default \texttt{*}, any target). A target is a tool parameter, a carry or a literal. \texttt{proc:exec} conflicts with every non-pure effect: it is the $\top$ element. \texttt{carry:write($c$)} records that a tool mutates a list or dict carry in place, which the IR's \texttt{writes} field does not show.
+
+\subsection{Resolving a node's effects}
+Each node's effects come from the first rule that applies:
+\begin{enumerate}
+\item \textbf{Declared} on the node or its tool (the authoring model may write them; built-ins have a fixed table, e.g.\ \texttt{grep}: \texttt{fs:read(path)}).
+\item \textbf{Inferred} from the tool's code by \texttt{effects.jac}.
+\item \textbf{Default}: code we could not analyse is \texttt{proc:exec} ($\top$). A model step without tools is \texttt{pure}; a tool-less ACT is \texttt{fs:write(*)}.
+\end{enumerate}
+Tool-level targets are parameters; they are bound to the node's carries through the tool signature, so two nodes calling the same tool get different targets.
+
+\paragraph{Static inference.} A shell \texttt{command} is \texttt{proc:exec}. A Python body is parsed into an AST and walked. Calls are matched against a model of the standard library: \texttt{open}/\texttt{io.open} by mode, \texttt{pathlib.Path} methods (including derived paths such as \texttt{p.with\_suffix(..)} and \texttt{p / "x"}), the \texttt{os}, \texttt{shutil} and \texttt{glob} file calls, \texttt{subprocess}, \texttt{requests}/\texttt{httpx}/\texttt{urllib}/\texttt{socket}, and \texttt{os.environ}. Mutating a parameter (\texttt{x.append(..)}, \texttt{x[k]=..}) gives \texttt{carry:write(x)}. A target is resolved when it is a literal, a parameter, or a local assigned once from either; otherwise it is \texttt{*}. The inference \emph{gives up} (returns $\top$) on anything it cannot model: \texttt{exec}/\texttt{eval}, \texttt{\_\_import\_\_}, \texttt{setattr}, \texttt{global}, \texttt{getattr} on a module, an import outside an allow-list of pure or modelled modules, an unknown free function, a call through a computed callee, or an unknown method on a parameter. Soundness therefore rests on one invariant: every path either is modelled or yields $\top$.
+
+\subsection{The dependence graph}
+Within each linear chain segment (chains stop at control dependences such as guarded edges), node $v$ depends on an earlier node $u$ if any of the following hold:
+\begin{itemize}
+\item \textbf{carry} RAW, WAR or WAW: $W_u\cap R_v$, $R_u\cap W_v$ or $W_u\cap W_v$ is non-empty (upstream had only RAW; WAR and WAW became necessary once steps really run concurrently);
+\item \textbf{effect conflict}: some effect of $u$ and some effect of $v$ are of the same kind, at least one is a write (or either is $\top$), and their targets may alias (\texttt{*} aliases everything; equal names alias).
+\end{itemize}
+If two conflicting effects have \emph{different, concrete} targets, the compiler cannot know whether they alias at run time (two carries may hold the same path). Instead of an edge it records a \textbf{runtime alias guard} for the pair. Stages are then packed greedily over the merged graph, as upstream did over carries.
+
+\subsection{Lowering a stage}
+For a stage $\{s_1,\ldots,s_n\}$ the first member launches every member with \texttt{flow}, waits for all futures, re-raises the first exception, and marks the other members done; the later members' abilities then only \texttt{visit} onwards. If the stage has alias guards, the launch is wrapped in \texttt{if \_ilp\_distinct([[kind, $a_u$, $a_v$], ...])}, where $a_u, a_v$ are the argument expressions the sequential code actually passes; file paths are compared by \texttt{realpath}, including containment. If they alias, the stage runs sequentially. Three switches support the evaluation: \texttt{SIGIL\_ILP=0} (sequential baseline), \texttt{SIGIL\_EFFECTS=0} (carries-only ablation) and \texttt{SIGIL\_ILP\_SHUFFLE=1} (random launch order).
+
+%% ---------------------------------------------------------------------------
+\section{Implementation}
+\label{sec:impl}
+
+The work is in Sigil's mechanical back end (Jac): a new \texttt{effects.jac} (559 lines) for inference; \texttt{concurrency.jac} (now 674 lines) for effect resolution, the WAR/WAW and effect edges, guards and the PARALLEL check; the stage lowering in \texttt{compiler.jac}; and runtime helpers (\texttt{\_ilp\_distinct}, \texttt{\_ilp\_order}) in the runtime library injected into every generated program. The diff to the mechanical back end and the AG-IR contract, tests included, is about 1,900 added lines. We added 14 inference tests, 11 analysis tests and 4 lowering tests; the repository's CI groups pass (4,277 core and 3,519 compiler-AI tests, the same single pre-existing crash as upstream), and 33 lowered IRs pass \texttt{jac check}.
+
+\paragraph{From prototype to sound lowering.} The first prototype rebuilt only the \emph{call expression} of each stage member and launched it with \texttt{flow}. Reviewing it with small probe IRs exposed four problems: (1) every other part of a step's lowering was dropped (fence stripping, retries, edit application, tracing; an existing regression test failed); (2) code steps without a result carry were all bound to the same default output path, \texttt{artifact.out}, creating a file collision the analysis could not see; (3) undeclared custom code defaulted to \texttt{pure}, so a step that rewrote a shared ledger raced with its neighbour (a lost update); and (4) targets aliased only by carry name, so two carries holding the same path were treated as disjoint. The fix for (1) and (2) was structural: each member's \emph{normal} sequential body is emitted into its own walker method \texttt{\_stg\_<id>}, and only the launch is parallel. A body is stage-safe only if it contains no control transfer (\texttt{visit}, \texttt{disengage}, \texttt{return}, \texttt{spawn}, \texttt{report}); otherwise the whole stage falls back to sequential code. (3) became ``unknown is $\top$'' plus inference, and (4) the runtime alias guard.
+
+\paragraph{A late-binding race in Jac's \texttt{flow}.} Our first stage head launched \texttt{[flow \_fn() for \_fn in fns]}. Under shuffled launch order, a probe with two distinct output files was \emph{0/5 correct}: one file was never written. A five-function probe launched in a loop ran the last function five times. \texttt{flow} evaluates its expression's free variables when the pool thread starts, not when \texttt{flow} executes. The head now dispatches on an index and launches each method by name (Listing~\ref{lst:stage}), which made the probe 10/10 correct. Upstream's own SPAWN/PARALLEL lowering uses the same loop-variable shape; we have reported it but not changed it.
+
+\paragraph{Thread safety of the runtime.} The empty-answer retry disables model ``thinking'' by pushing a flag. It used to overwrite a process-wide environment variable, so one stage member's retry could switch thinking off for its siblings. It is now a thread-local depth.
+
+%% ---------------------------------------------------------------------------
+\section{Worked Example: \texttt{grep\_summary}}
+\label{sec:example}
+
+We follow one skill from the Sigil cookbook through every step: \emph{``Search a directory named in the task for a regex pattern named in the task, then write a short summary of the matches to the output file.''}
+
+\paragraph{Steps 1--2: the AG-IR and its effects.} The compiled IR has five nodes in one chain. Table~\ref{tab:example} lists what each reads and writes and the effects the analysis resolves. The two extraction steps and \texttt{summarize} are model steps without tools, so they are \texttt{pure}. \texttt{search\_matches} uses the built-in \texttt{grep}, declared \texttt{fs:read(path)}; the signature binds \texttt{path} to the node's carry \texttt{search\_path}. \texttt{save\_summary} uses \texttt{write\_file} and gets \texttt{fs:write}.
+
+\begin{table}[h]
+\caption{\texttt{grep\_summary}: AG-IR nodes, their carries and resolved effects.}
+\label{tab:example}
+\scriptsize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Node & Op & Reads & Writes & Effect (source) \\
+\midrule
+extract\_path & GENERATE & task & search\_path & pure (default) \\
+extract\_pattern & GENERATE & task & pattern & pure (default) \\
+search\_matches & OBSERVE & pattern, search\_path & matches & fs:read(search\_path) (decl.) \\
+summarize & GENERATE & task, matches & summary\_txt & pure (default) \\
+save\_summary & ACT & summary\_txt & out\_file & fs:write (decl.) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Step 3: dependences and stages.} Figure~\ref{fig:graph} shows the graph. Both extraction steps read only \texttt{task} and write different carries, so neither carry rule nor any effect conflict links them; every other pair is ordered by a carry RAW edge. The packer produces four stages: the two extraction steps together, then \texttt{search\_matches}, \texttt{summarize} and \texttt{save\_summary} one at a time. No alias guard is needed: the only pair in a stage has no non-pure effects.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,
+  n/.style={draw, rounded corners=2pt, inner sep=2.5pt, minimum height=5mm},
+  m/.style={n, fill=ceff!12, draw=ceff},
+  arr/.style={-{Stealth[length=1.5mm]}}, lab/.style={font=\tiny, fill=white, inner sep=1pt}]
+\node[m] (a) at (0,0.55) {extract\_path};
+\node[m] (b) at (0,-0.55) {extract\_pattern};
+\node[n] (c) at (3.0,0) {search\_matches};
+\node[n] (d) at (5.6,0) {summarize};
+\node[n] (e) at (5.6,-1.3) {save\_summary};
+\node[draw=ceff, dashed, rounded corners=3pt, fit=(a)(b), inner sep=3pt, label={[font=\scriptsize\itshape,text=ceff]above:stage 1 (parallel)}] {};
+\draw[arr] (a.east) -- node[lab, above, pos=0.45]{search\_path} (c.west);
+\draw[arr] (b.east) -- node[lab, below, pos=0.45]{pattern} (c.west);
+\draw[arr] (c) -- node[lab, above]{matches} (d);
+\draw[arr] (d) -- node[lab, right]{summary\_txt} (e);
+\end{tikzpicture}
+\caption{Dependence graph of \texttt{grep\_summary}. Edges are carry RAW dependences labelled with the carry. The two extraction steps have no edge between them and form one stage.}
+\label{fig:graph}
+\Description{Two extraction nodes feed search_matches, which feeds summarize, which feeds save_summary.}
+\end{figure}
+
+\paragraph{Step 4: lowering.} In the sequential program each extraction ability runs its model call and visits the next node. In the parallel program the head ability launches both bodies:
+\begin{lstlisting}[style=jac, caption={Generated stage head (abridged). Each \texttt{\_stg\_} method holds the step's complete sequential body: model call, fence strip, empty-answer retry and trace.}, label={lst:stage}, captionpos=b]
+can n_extract_path with ExtractPath entry {
+  # Effect-safe ILP stage ['extract_path', 'extract_pattern']
+  _ilp_futs: list[any] = [];
+  for _k in _ilp_order([0, 1]) {   # shuffled if SIGIL_ILP_SHUFFLE=1
+    if _k == 0 { _ilp_futs.append(flow self._stg_extract_path()); }
+    elif _k == 1 { _ilp_futs.append(flow self._stg_extract_pattern()); }
+  }
+  _ilp_errs: list[Exception] = [];
+  for _f in _ilp_futs { try { wait _f; } except Exception as _e { _ilp_errs.append(_e); } }
+  if _ilp_errs { raise _ilp_errs[0]; }
+  self._stage_done["extract_pattern"] = True;
+  visit [-->][?:ExtractPattern];
+}
+def _stg_extract_path() {
+  self.search_path = str(_strip_fences(extract_path(str(_cap_in(self.task)))));
+  if not str(self.search_path).strip() { ... retry without thinking ... }
+}
+\end{lstlisting}
+
+\paragraph{Step 5: run.} With recorded Claude Sonnet answers (\S\ref{sec:results}), the two extraction calls take 1.94\,s and 1.75\,s. Sequentially they cost 3.7\,s before \texttt{grep} can start; in parallel, 1.94\,s (Figure~\ref{fig:timeline}). The whole task drops from 6.46\,s to 4.70\,s (1.37$\times$), the same report and output file in 15/15 shuffled replays, and the same three model calls.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, x=1.12cm, y=5mm]
+\foreach \t in {0,1,...,6} { \draw[black!25] (\t,-0.3) -- (\t,3.6); \node[below] at (\t,-0.3) {\t\,s}; }
+\node[left] at (0,2.85) {seq};
+\fill[ceff!70] (0,2.5) rectangle (1.94,3.2); \node[white] at (0.97,2.85) {path};
+\fill[ceff!40] (1.97,2.5) rectangle (3.73,3.2); \node at (2.85,2.85) {pattern};
+\fill[cseq] (3.73,2.5) rectangle (6.44,3.2); \node[white] at (5.08,2.85) {summarize};
+\node[left] at (0,1.35) {parallel};
+\fill[ceff!70] (0,1.55) rectangle (1.94,2.05); \node[white] at (0.97,1.8) {path};
+\fill[ceff!40] (0,0.75) rectangle (1.75,1.25); \node at (0.87,1.0) {pattern};
+\fill[cseq] (1.97,0.65) rectangle (4.68,2.15); \node[white] at (3.32,1.4) {summarize};
+\draw[densely dashed] (6.46,0.4) -- (6.46,3.5) node[above] {6.46};
+\draw[densely dashed] (4.70,0.4) -- (4.70,3.5) node[above] {4.70};
+\end{tikzpicture}
+\caption{Timeline of \texttt{grep\_summary} from the recorded Sonnet latencies. \texttt{grep} and the file write take milliseconds and are not drawn.}
+\label{fig:timeline}
+\Description{Gantt chart: sequential run places the two extraction calls back to back; parallel run overlaps them, saving 1.76 seconds.}
+\end{figure}
+
+The example also shows the analysis' main imprecision: \texttt{write\_file}'s declared target is bound to the node's carry by \emph{position}, so \texttt{save\_summary} is recorded as \texttt{fs:write(summary\_txt)}, the content rather than the path. Here it is harmless; \S\ref{sec:results} shows a case where it costs parallelism.
+
+%% ---------------------------------------------------------------------------
+\section{Evaluation}
+\label{sec:results}
+
+We ask four questions. \textbf{Q1:} does the effect analysis prevent the races a carries-only lowering creates? \textbf{Q2:} how much parallelism do real compiled skills expose? \textbf{Q3:} does the inference ever miss an effect? \textbf{Q4:} on real skills, is the parallel program faster and still correct?
+
+\paragraph{Setup.} Each program is lowered three ways: \textbf{seq} (\texttt{SIGIL\_ILP=0}), \textbf{carries} (\texttt{SIGIL\_EFFECTS=0}) and \textbf{effects} (our analysis). Each is run 5 times; the parallel modes shuffle the launch order. A run is \emph{correct} if its report and every file it wrote are byte-equal to the first seq run. Times are the walker's own wall clock (interpreter start-up excluded). All runs used jac 0.37.25 on one laptop.
+
+\subsection{Q1: synthetic race benchmark}
+Eleven probe IRs each contain a two- or three-step stage. Code steps do a read-modify-write of a JSON ledger with a 1\,s gap, so any overlap of two writers loses an update; model steps use a mock model that sleeps 1\,s. Figure~\ref{fig:bench} shows the result. In carries-only mode, every probe whose steps touch the same file is about 2$\times$ faster and \emph{wrong in all runs}: p2 (declared writes), p3/p4/p8 (undeclared writes found only by inference), and p5 (two carries that hold the same path). The effects mode serializes p2--p4 and p8, and for p5 the runtime guard detects the alias and falls back to sequential. Where steps really are independent (p6, p7, p10, p13) both modes reach 1.96--2.92$\times$ and are always correct; for p10 the guard proves the two paths distinct at run time and allows the overlap. The one failure is p1, whose tool \emph{declares} \texttt{pure} while rewriting the ledger: declared effects are trusted.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=5.5pt, width=\columnwidth, height=4.6cm,
+  ymin=0, ymax=3.6, ylabel={speedup vs.\ seq}, ylabel style={font=\scriptsize},
+  symbolic x coords={p1,p2,p3,p4,p5,p8,p11,p6,p7,p10,p13},
+  xtick=data, ticklabel style={font=\scriptsize},
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=2, draw=none},
+  nodes near coords, point meta=explicit symbolic,
+  every node near coord/.append style={font=\tiny, rotate=90, anchor=west},
+  enlarge x limits=0.06]
+\addplot[fill=ccar, draw=none] coordinates {
+ (p1,1.98)[0/5] (p2,1.97)[0/5] (p3,1.97)[0/5] (p4,1.97)[0/5] (p5,1.97)[0/5] (p8,1.96)[0/5]
+ (p11,1.00)[5/5] (p6,1.97)[5/5] (p7,1.96)[5/5] (p10,1.96)[5/5] (p13,2.92)[5/5]};
+\addplot[fill=ceff, draw=none] coordinates {
+ (p1,1.97)[0/5] (p2,1.00)[5/5] (p3,1.00)[5/5] (p4,1.00)[5/5] (p5,1.00)[5/5] (p8,1.00)[5/5]
+ (p11,1.00)[5/5] (p6,1.97)[5/5] (p7,1.96)[5/5] (p10,1.96)[5/5] (p13,2.90)[5/5]};
+\legend{carries only, carries + effects}
+\end{axis}
+\end{tikzpicture}
+\caption{Synthetic benchmark: median speedup over 5 shuffled runs, labelled with the number of correct runs. Carries-only is fast but wrong whenever two steps share a file (p2--p8); the effect-aware lowering serializes exactly those, and stays fast where steps are independent (p6--p13). p1 declares a false \texttt{pure}.}
+\label{fig:bench}
+\Description{Grouped bar chart of speedups for 11 probes in carries-only and effects modes, with correctness labels.}
+\end{figure}
+
+\subsection{Q2: how much parallelism do compiled skills expose?}
+We ran the analysis over the 9 AG-IRs shipped with Sigil (examples and cookbook) and over \texttt{hipaa-compliance}, a public compliance skill from the Sigil paper's suite~\cite{sigil} that we compiled with Claude Sonnet (46 model calls). Across these 10 IRs (61 nodes), effects were inferred for 25 nodes, declared for 12 and defaulted for 24 (mostly tool-less model steps); none fell back to $\top$. The analysis found 4 stages, all two wide, covering 8 of 61 steps (13.1\%); all 4 were lowered and none needed a guard. It raised no hard or advisory PARALLEL issue. It also reported 7 data-parallel map candidates (all in \texttt{csv-clean}), which we do not lower yet. Analysis takes at most 2.5\,ms per IR and lowering at most 26\,ms (322\,ms for \texttt{hipaa}).
+
+\subsection{Q3: is the inference sound?}
+We built a tracer that runs each tool body once in a fresh \texttt{python3 -I} subprocess, inside a temporary directory, with synthetic arguments, under a \texttt{sys.addaudithook} hook. The hook records every file, process, network and environment event and \emph{denies} anything that would leave the sandbox. Each observed event is checked against the inferred effects (Table~\ref{tab:trace}). No tool performed an effect the inference missed. The inference is conservative in a different way: 6 tools received a \texttt{*} target where the actual path was derived from a parameter (e.g.\ a local copied from the input path), so they conflict with every other file effect. Coverage is limited to one synthetic input per tool; 3 tools raised early on it.
+
+\begin{table}[t]
+\caption{Tracer check of inferred effects (26 tool bodies from 10 IRs).}
+\label{tab:trace}
+\small
+\begin{tabular}{lr}
+\toprule
+Tools with an observed effect the inference missed & \textbf{0 / 26} \\
+Tools inferred unknown ($\top$) & 0 / 26 \\
+Tools given a \texttt{*} target although a path was known & 6 / 26 \\
+Tools that raised on the synthetic input & 3 / 26 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Q4: real skills, record and replay}
+Live model latency varies by seconds between runs, which would swamp a 1--2\,s saving over 5 runs. We therefore \emph{record} one sequential run of each task with the real model (Claude Sonnet through the Claude Code CLI), saving each LLM slot's parsed answer and latency keyed by a hash of its prompt, and \emph{replay} every mode from that recording, sleeping for the recorded latency. Prompts depend only on a step's inputs, not on scheduling, so every replayed call hit the recording. We wrote 1--2 tasks for each of three skills with a parallel stage (a fourth, \texttt{contact\_to\_csv}, was dropped because one of its LLM slots retried more than 12 times while recording); Table~\ref{tab:replay} and Figure~\ref{fig:real} show the results. The \emph{ideal} speedup removes the shorter step of each stage from the recorded sequential trace.
+
+\begin{table}[t]
+\caption{Real skills, replayed (5 shuffled runs per mode). Correct = runs byte-identical to seq, for carries and effects.}
+\label{tab:replay}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{llrrrc}
+\toprule
+Task & Parallel stage & seq (s) & effects (s) & speedup & correct \\
+\midrule
+grep\_summary & 2 model calls & 6.46 & 4.70 & 1.37$\times$ & 5/5, 5/5 \\
+hipaa \#0 & 2 model calls & 21.26 & 19.03 & 1.12$\times$ & 5/5, 5/5 \\
+hipaa \#1 & 2 model calls & 27.56 & 25.04 & 1.10$\times$ & 5/5, 5/5 \\
+writing-plans & 2 code steps & 15.57 & 15.57 & 1.00$\times$ & 5/5, 5/5 \\
+\midrule
+\multicolumn{4}{l}{geometric mean} & 1.14$\times$ & 60/60 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=9pt, width=\columnwidth, height=3.9cm,
+  ymin=0.9, ymax=1.45, ylabel={speedup vs.\ seq}, ylabel style={font=\scriptsize},
+  symbolic x coords={grep\_summary,hipaa \#0,hipaa \#1,writing-plans},
+  xtick=data, ticklabel style={font=\scriptsize},
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=2, draw=none},
+  nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=2]{\pgfplotspointmeta}},
+  every node near coord/.append style={font=\tiny},
+  enlarge x limits=0.18]
+\addplot[fill=ceff, draw=none] coordinates {(grep\_summary,1.37) (hipaa \#0,1.12) (hipaa \#1,1.10) (writing-plans,1.00)};
+\addplot[fill=cideal, draw=none] coordinates {(grep\_summary,1.38) (hipaa \#0,1.12) (hipaa \#1,1.10) (writing-plans,1.00)};
+\legend{achieved (effects), ideal}
+\end{axis}
+\end{tikzpicture}
+\caption{Achieved vs.\ ideal speedup on real skills. The lowering adds no measurable overhead; the speedup is bounded by the one two-wide stage per skill, while the long drafting call stays on the critical path.}
+\label{fig:real}
+\Description{Bar chart: achieved speedups 1.37, 1.12, 1.10, 1.00 match ideal speedups 1.38, 1.12, 1.10, 1.00.}
+\end{figure}
+
+Three observations. First, the lowering reaches its ideal in every task, so thread-pool overhead is negligible next to LLM latency. Second, the gains are modest because each skill has a single two-wide stage, and the dominant step (a 16--21\,s drafting call in \texttt{hipaa}) is on the critical path. Third, the speedup comes from the parallel lowering; effects cannot add parallelism, only remove it. On these skills carries-only was equally fast and also correct, because none of their stages shares a file. In \texttt{hipaa}, effects even kept one pair sequential that carries-only ran in parallel: two \texttt{write\_file} steps whose targets were bound by position to the same \emph{content} carry, although they write different files. This is sound but over-conservative (and free, since both steps take milliseconds). Two live runs of the parallel program against Sonnet completed with the same number of model calls as the recording. Finally, an \emph{ordering audit} of each parallel pair against its \texttt{SKILL.md} found no instruction that orders the two steps; in \texttt{writing-plans} the sequential program already saves the plan even when verification fails, so running \texttt{verify} beside \texttt{save} changes nothing.
+
+%% ---------------------------------------------------------------------------
+\section{Limitations}
+Declared effects are trusted, so a lying declaration races (p1); the tracer currently checks only inferred effects. Effect targets are bound to carries by position rather than through the same argument binding the lowering uses, which costs precision (\texttt{hipaa}). Third-party imports (pandas, openpyxl) are $\top$ and never parallelize. The data-parallel map is not implemented, PARALLEL isolation modes are still cosmetic, and upstream's SPAWN lowering has the same late-binding shape we fixed in ours. The real-skill evaluation is small (4 tasks, 3 skills, tasks written by us) and replay reproduces recorded latencies rather than live variance.
+
+\section{Conclusion}
+A small, conservative effect system is enough to turn Sigil's advisory concurrency notes into real parallel execution without giving up correctness. Carries alone are not a safe basis: in our benchmark they lose updates whenever two steps share a file, and the effect-aware lowering serializes exactly those cases while keeping every independent overlap. On real compiled skills the lowering is correct in all runs and achieves its ideal speedup, but today's skills expose little parallelism (13\% of steps, stages of width two), so the gains are 1.10--1.37$\times$. The next steps follow from that: the data-parallel map for list inputs, argument-accurate effect targets, a tracer check of declared effects, and a front end that tells the authoring model which steps could be independent.
+
+\begin{acks}
+We thank the Sigil authors for the open-source compiler this work builds on. All code, the probe IRs, the lowered programs, recordings and logs are in the project repository under \texttt{experiments/effects/}.
+\end{acks}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}
