@@ -1,0 +1,461 @@
+{
+ "runs": 30,
+ "n": 8,
+ "delay": 0.3,
+ "launch": [
+  "_futs = [flow (root spawn P14SpawnFanoutAgentFanSib(task=_t, idx=_i)) for (_i, _t) in enumerate(_tasks)];"
+ ],
+ "ok": 30,
+ "rows": [
+  {
+   "run": 0,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_2",
+    "SUBTASK_3",
+    "SUBTASK_1",
+    "SUBTASK_4",
+    "SUBTASK_6",
+    "SUBTASK_7",
+    "SUBTASK_5",
+    "SUBTASK_0"
+   ]
+  },
+  {
+   "run": 1,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_4",
+    "SUBTASK_7",
+    "SUBTASK_6",
+    "SUBTASK_2",
+    "SUBTASK_5",
+    "SUBTASK_1",
+    "SUBTASK_3"
+   ]
+  },
+  {
+   "run": 2,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_4",
+    "SUBTASK_1",
+    "SUBTASK_0",
+    "SUBTASK_3",
+    "SUBTASK_6",
+    "SUBTASK_5",
+    "SUBTASK_2",
+    "SUBTASK_7"
+   ]
+  },
+  {
+   "run": 3,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_5",
+    "SUBTASK_3",
+    "SUBTASK_7",
+    "SUBTASK_2",
+    "SUBTASK_1",
+    "SUBTASK_4",
+    "SUBTASK_0",
+    "SUBTASK_6"
+   ]
+  },
+  {
+   "run": 4,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_3",
+    "SUBTASK_6",
+    "SUBTASK_2",
+    "SUBTASK_0",
+    "SUBTASK_4",
+    "SUBTASK_1",
+    "SUBTASK_5",
+    "SUBTASK_7"
+   ]
+  },
+  {
+   "run": 5,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_7",
+    "SUBTASK_5",
+    "SUBTASK_0",
+    "SUBTASK_1",
+    "SUBTASK_2",
+    "SUBTASK_6",
+    "SUBTASK_4",
+    "SUBTASK_3"
+   ]
+  },
+  {
+   "run": 6,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_6",
+    "SUBTASK_0",
+    "SUBTASK_7",
+    "SUBTASK_3",
+    "SUBTASK_1",
+    "SUBTASK_4",
+    "SUBTASK_5",
+    "SUBTASK_2"
+   ]
+  },
+  {
+   "run": 7,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_6",
+    "SUBTASK_2",
+    "SUBTASK_7",
+    "SUBTASK_0",
+    "SUBTASK_5",
+    "SUBTASK_1",
+    "SUBTASK_4",
+    "SUBTASK_3"
+   ]
+  },
+  {
+   "run": 8,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_6",
+    "SUBTASK_0",
+    "SUBTASK_1",
+    "SUBTASK_7",
+    "SUBTASK_4",
+    "SUBTASK_3",
+    "SUBTASK_2",
+    "SUBTASK_5"
+   ]
+  },
+  {
+   "run": 9,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_7",
+    "SUBTASK_4",
+    "SUBTASK_1",
+    "SUBTASK_3",
+    "SUBTASK_6",
+    "SUBTASK_5",
+    "SUBTASK_2"
+   ]
+  },
+  {
+   "run": 10,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_1",
+    "SUBTASK_5",
+    "SUBTASK_4",
+    "SUBTASK_3",
+    "SUBTASK_2",
+    "SUBTASK_0",
+    "SUBTASK_6",
+    "SUBTASK_7"
+   ]
+  },
+  {
+   "run": 11,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_1",
+    "SUBTASK_5",
+    "SUBTASK_2",
+    "SUBTASK_7",
+    "SUBTASK_3",
+    "SUBTASK_6",
+    "SUBTASK_0",
+    "SUBTASK_4"
+   ]
+  },
+  {
+   "run": 12,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_4",
+    "SUBTASK_2",
+    "SUBTASK_0",
+    "SUBTASK_5",
+    "SUBTASK_3",
+    "SUBTASK_7",
+    "SUBTASK_1",
+    "SUBTASK_6"
+   ]
+  },
+  {
+   "run": 13,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_4",
+    "SUBTASK_2",
+    "SUBTASK_3",
+    "SUBTASK_1",
+    "SUBTASK_7",
+    "SUBTASK_0",
+    "SUBTASK_5",
+    "SUBTASK_6"
+   ]
+  },
+  {
+   "run": 14,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_6",
+    "SUBTASK_3",
+    "SUBTASK_1",
+    "SUBTASK_4",
+    "SUBTASK_5",
+    "SUBTASK_2",
+    "SUBTASK_7"
+   ]
+  },
+  {
+   "run": 15,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_3",
+    "SUBTASK_2",
+    "SUBTASK_7",
+    "SUBTASK_5",
+    "SUBTASK_4",
+    "SUBTASK_6",
+    "SUBTASK_1"
+   ]
+  },
+  {
+   "run": 16,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_2",
+    "SUBTASK_3",
+    "SUBTASK_4",
+    "SUBTASK_7",
+    "SUBTASK_1",
+    "SUBTASK_6",
+    "SUBTASK_5"
+   ]
+  },
+  {
+   "run": 17,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_4",
+    "SUBTASK_6",
+    "SUBTASK_5",
+    "SUBTASK_2",
+    "SUBTASK_7",
+    "SUBTASK_1",
+    "SUBTASK_3"
+   ]
+  },
+  {
+   "run": 18,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_7",
+    "SUBTASK_0",
+    "SUBTASK_6",
+    "SUBTASK_1",
+    "SUBTASK_4",
+    "SUBTASK_3",
+    "SUBTASK_5",
+    "SUBTASK_2"
+   ]
+  },
+  {
+   "run": 19,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_3",
+    "SUBTASK_1",
+    "SUBTASK_2",
+    "SUBTASK_6",
+    "SUBTASK_4",
+    "SUBTASK_5",
+    "SUBTASK_7"
+   ]
+  },
+  {
+   "run": 20,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_1",
+    "SUBTASK_2",
+    "SUBTASK_7",
+    "SUBTASK_4",
+    "SUBTASK_5",
+    "SUBTASK_3",
+    "SUBTASK_6"
+   ]
+  },
+  {
+   "run": 21,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_6",
+    "SUBTASK_5",
+    "SUBTASK_2",
+    "SUBTASK_3",
+    "SUBTASK_7",
+    "SUBTASK_0",
+    "SUBTASK_4",
+    "SUBTASK_1"
+   ]
+  },
+  {
+   "run": 22,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_7",
+    "SUBTASK_5",
+    "SUBTASK_3",
+    "SUBTASK_6",
+    "SUBTASK_2",
+    "SUBTASK_4",
+    "SUBTASK_1",
+    "SUBTASK_0"
+   ]
+  },
+  {
+   "run": 23,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_6",
+    "SUBTASK_4",
+    "SUBTASK_5",
+    "SUBTASK_7",
+    "SUBTASK_3",
+    "SUBTASK_1",
+    "SUBTASK_2",
+    "SUBTASK_0"
+   ]
+  },
+  {
+   "run": 24,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_7",
+    "SUBTASK_5",
+    "SUBTASK_2",
+    "SUBTASK_6",
+    "SUBTASK_0",
+    "SUBTASK_3",
+    "SUBTASK_1",
+    "SUBTASK_4"
+   ]
+  },
+  {
+   "run": 25,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_6",
+    "SUBTASK_5",
+    "SUBTASK_1",
+    "SUBTASK_3",
+    "SUBTASK_2",
+    "SUBTASK_7",
+    "SUBTASK_4"
+   ]
+  },
+  {
+   "run": 26,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_3",
+    "SUBTASK_4",
+    "SUBTASK_6",
+    "SUBTASK_7",
+    "SUBTASK_1",
+    "SUBTASK_2",
+    "SUBTASK_0",
+    "SUBTASK_5"
+   ]
+  },
+  {
+   "run": 27,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_6",
+    "SUBTASK_5",
+    "SUBTASK_7",
+    "SUBTASK_2",
+    "SUBTASK_3",
+    "SUBTASK_0",
+    "SUBTASK_1",
+    "SUBTASK_4"
+   ]
+  },
+  {
+   "run": 28,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_3",
+    "SUBTASK_0",
+    "SUBTASK_2",
+    "SUBTASK_1",
+    "SUBTASK_4",
+    "SUBTASK_5",
+    "SUBTASK_7",
+    "SUBTASK_6"
+   ]
+  },
+  {
+   "run": 29,
+   "ok": true,
+   "workers": 8,
+   "received": [
+    "SUBTASK_0",
+    "SUBTASK_2",
+    "SUBTASK_4",
+    "SUBTASK_5",
+    "SUBTASK_3",
+    "SUBTASK_7",
+    "SUBTASK_6",
+    "SUBTASK_1"
+   ]
+  }
+ ]
+}

@@ -1912,11 +1912,104 @@ tools:
     assert "_ilp_distinct([[\"fs\", _outname(self.task, \"res_a.out\"), _outname(self.task, \"res_b.out\")]])" in src1, src1;
     assert _jac_check_ok(src1, "test_disjoint");
 
-    ir_conflict = ir_disjoint.replace("path_b", "path_a");
-    src2 = transpile_ir(ir_conflict, "test_conflict");
-    assert "_ilp_futs" not in src2, src2;
-    assert "_stage_done" not in src2, src2;
-    assert "def _stg_" not in src2, src2;
+    # Both steps read `path_a`, but the lowering never passes it as the path: the
+    # destinations are _outname(…"res_a.out") / _outname(…"res_b.out"). Until
+    # 2026-12-07 the analysis bound `path` to the first read by position, saw
+    # fs:write(path_a) twice, and kept this sequential (the hipaa false conflict).
+    # It now reads the lowering's own arguments: a guarded stage.
+    ir_shared_read = ir_disjoint.replace("path_b", "path_a");
+    src2 = transpile_ir(ir_shared_read, "test_shared_read");
+    assert "_ilp_distinct([[\"fs\", _outname(self.task, \"res_a.out\"), _outname(self.task, \"res_b.out\")]])" in src2, src2;
+    assert _jac_check_ok(src2, "test_shared_read");
+
+    # a REAL conflict: two code steps whose bodies write one literal file
+    ir_conflict = """---
+name: test-conflict
+description: Two steps rewrite one file; they stay sequential.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+walker:
+  name: TestConflictAgent
+  carries:
+    task: { type: str, role: input }
+    res_a: { type: str, produced_by: save_a }
+    res_b: { type: str, produced_by: save_b }
+nodes:
+  - { id: save_a, type: COMPUTE, owner: code, reads: [task], writes: [res_a] }
+  - { id: save_b, type: COMPUTE, owner: code, reads: [task], writes: [res_b] }
+  - { id: done, type: RETURN, owner: code, reads: [res_a, res_b], writes: [] }
+edges:
+  - { from: save_a, to: save_b }
+  - { from: save_b, to: done }
+tools:
+  save_a_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [save_a]
+    body: "open('ledger.json', 'w').write(task)\nreturn 'a'"
+  save_b_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [save_b]
+    body: "open('ledger.json', 'w').write(task)\nreturn 'b'"
+""";
+    src3 = transpile_ir(ir_conflict, "test_conflict");
+    assert "_ilp_futs" not in src3, src3;
+    assert "_stage_done" not in src3, src3;
+    assert "def _stg_" not in src3, src3;
+}
+
+test "the effect analysis sees the lowering's argument bindings; the dry pass leaks nothing" {
+    ir = """---
+name: test-bind
+description: Two writes of one text to two deliverables.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+walker:
+  name: TestBindAgent
+  carries:
+    task: { type: str, role: input }
+    answer_md: { type: str, produced_by: draft }
+    review_file: { type: str, produced_by: emit_review }
+    technical_file: { type: str, produced_by: emit_technical }
+nodes:
+  - { id: draft, type: COMPUTE, owner: code, reads: [task], writes: [answer_md] }
+  - { id: emit_review, type: ACT, owner: code, tool: write_file, surface: artifact, reads: [answer_md], writes: [review_file] }
+  - { id: emit_technical, type: ACT, owner: code, tool: write_file, surface: artifact, reads: [answer_md], writes: [technical_file] }
+  - { id: done, type: RETURN, owner: code, reads: [review_file, technical_file], writes: [] }
+edges:
+  - { from: draft, to: emit_review }
+  - { from: emit_review, to: emit_technical }
+  - { from: emit_technical, to: done }
+tools:
+  draft_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [draft]
+    body: "return task.upper()"
+  write_file:
+    surface: ACT·artifact
+    serves: [emit_review, emit_technical]
+""";
+    src = transpile_ir(ir, "test_bind");
+    assert "_ilp_distinct([[\"fs\", _outname(self.task, \"review_file.out\"), _outname(self.task, \"technical_file.out\")]])" in src, src;
+    assert "flow self._stg_emit_review()" in src, src;
+    assert _jac_check_ok(src, "test_bind");
+    # without a declared write_file tool the lowering writes BOTH through
+    # _write_artifact to answer_md.out — one file, a real conflict: sequential
+    src_nt = transpile_ir(ir.replace("  write_file:\n    surface: ACT·artifact\n    serves: [emit_review, emit_technical]\n", ""), "test_bind_nt");
+    assert "_ilp_futs" not in src_nt, src_nt;
+    # the dry binding pass is invisible: the sequential lowering is unchanged by it
+    os.environ["SIGIL_ILP"] = "0";
+    try { seq1 = transpile_ir(ir, "test_bind"); } finally { os.environ.pop("SIGIL_ILP", None); }
+    _lowering_bindings(_load_ir(ir));
+    os.environ["SIGIL_ILP"] = "0";
+    try { seq2 = transpile_ir(ir, "test_bind"); } finally { os.environ.pop("SIGIL_ILP", None); }
+    assert seq1 == seq2;
 }
 
 def _jac_check_ok(src: str, name: str) -> bool {
@@ -2011,42 +2104,4 @@ test "a step that overwrites a carry its neighbour reads is never staged (WAR)" 
     src = transpile_ir(ir, "test_ilp_war");
     # make_title reads summary, make_tags rewrites it: they must not share a stage
     assert "self._stg_make_title, self._stg_make_tags" not in src, src;
-}
-
-test "PARALLEL with worktree/private_write isolation passes per-sibling workdir" {
-    ir_par = """---
-name: test-par-iso
-description: PARALLEL with worktree isolation passes workdir.
----
-agir_version: 0.1
-standalone: true
-shape: pipeline
-walker:
-  name: TestParIsoAgent
-  carries:
-    task: { type: str, role: input }
-    items: { type: list[str], role: input }
-    out: { type: str, produced_by: fan }
-nodes:
-  - id: fan
-    type: PARALLEL
-    owner: code
-    reads: [items]
-    writes: [out]
-    concurrency:
-      isolation: worktree
-  - id: done
-    type: RETURN
-    owner: code
-    reads: [out]
-    writes: []
-edges:
-  - { from: fan, to: done }
-""";
-    src = transpile_ir(ir_par, "test_par_iso");
-    assert "workdir=f\".sigil_par_{_i}\"" in src, src;
-    assert "os.makedirs(self.workdir, exist_ok=True);" in src, src;
-    # `os` from the ::py:: block is Unknown to Jac code: without a local import
-    # the module failed `jac check` (E1032) — every SPAWN skill failed its gate.
-    assert src.index("import os;") < src.index("os.makedirs(self.workdir"), src;
 }

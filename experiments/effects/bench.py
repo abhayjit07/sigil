@@ -160,7 +160,7 @@ def models(name, desc, k):
 PROBES = [
     # name, IR, what the effects mode must do
     ("p1_declared_lie", two_rmw("p1_declared_lie", "declares pure but rewrites one ledger", "COMPUTE", "COMPUTE", ["pure"]),
-     "races: a declared effect is trusted (tracer check is deferred)"),
+     "serialized: the inferred write overrides the false `pure` declaration"),
     ("p2_declared_write", two_rmw("p2_declared_write", "both declare fs:write(ledger)", "ACT", "ACT", ["fs:write(ledger)"]),
      "serialized (declared conflict)"),
     ("p3_undeclared_compute", two_rmw("p3_undeclared_compute", "undeclared code rewrites one ledger, writes carries", "COMPUTE", "COMPUTE", None, True),

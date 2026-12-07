@@ -47,6 +47,7 @@ generated modules' PARALLEL lowering already uses that mechanism).
 """
 
 import os;
+import re;
 import from src.sigil_ais { canonical_opcode }
 import from .toolib { BUILTINS }
 import from .effects { infer_effects_explained }
@@ -175,11 +176,29 @@ def _bind_effect_target(target: str, param_names: list[str], reads: list[any]) -
 # effects the same way. Taking the stub as written gave it no effects, so the ACT
 # fallback `fs:write(*)` made every such write alias every other and no stage formed.
 def _builtin_backed(name: str, tm: dict[str, any]) -> dict[str, any] {
-    if _slist(tm.get("effects")) or (name not in BUILTINS) { return tm; }
-    if str(tm.get("body") or "").strip() or str(tm.get("command") or "").strip() { return tm; }
+    if _slist(tm.get("effects")) or (name not in BUILTINS) { return _mark_builtin(name, tm); }
+    if str(tm.get("body") or "").strip() or str(tm.get("command") or "").strip() { return _mark_builtin(name, tm); }
     merged = dict(_dct(BUILTINS.get(name)));
     merged.update({k: v for (k, v) in tm.items() if v});   # author's serves/doc win; effects come from the builtin
-    return merged;
+    return _mark_builtin(name, merged);
+}
+
+# A tool whose code IS a builtin's (a stub `_normalize_builtins` filled in, or the
+# builtin itself) is checked against the builtin's AUDITED effects (toolib.jac),
+# not re-inferred: the bodies use what the inference refuses (`write_file` calls
+# `globals`, `http_get` builds a `urllib.request.Request`), so inference would
+# call them unknown, and `read_file` would lose its `path` target to `*`.
+def _mark_builtin(name: str, tm: dict[str, any]) -> dict[str, any] {
+    if name not in BUILTINS { return tm; }
+    bb = str(_dct(BUILTINS.get(name)).get("body") or "").strip();
+    tb = str(tm.get("body") or "").strip();
+    # no code of its own: the lowering embeds the builtin's (_normalize_builtins)
+    if str(tm.get("command") or "").strip() or (tb and (tb != bb)) { return tm; }
+    out = dict(tm);
+    out["__builtin"] = name;
+    # …and its signature, as _normalize_builtins does, so targets bind to params
+    if not str(out.get("sig") or "").strip() { out["sig"] = str(_dct(BUILTINS.get(name)).get("sig") or ""); }
+    return out;
 }
 
 # Resolve a node's tool in the SAME order as the lowering (compiler.jac
@@ -204,7 +223,7 @@ def _node_tool_meta(n: any, ir: any) -> dict[str, any] {
         return _builtin_backed(nid, _dct(tools.get(nid)));
     }
     if tname and (tname in BUILTINS) {
-        return _dct(BUILTINS.get(tname));
+        return _mark_builtin(tname, _dct(BUILTINS.get(tname)));
     }
     return {};
 }
@@ -213,7 +232,18 @@ def _eff(kind: str, mode: str, target: str, src: str, param: str = "", why: str 
     return {"kind": kind, "mode": mode, "target": target, "src": src, "param": param, "why": why};
 }
 
-def _bound_effects(raw: list[str], pnames: list[str], reads: list[any], src: str) -> list[dict[str, str]] {
+# The lowering's argument expression for one parameter, as a target name: a bare
+# `self.<carry>` is that carry (so it still matches carry-named targets of nodes
+# without a recorded call); anything else (a literal, `_outname(self.task, …)`,
+# `(self.p or …)`) is kept verbatim. Two different expressions are not proven
+# equal or distinct, so they become a runtime alias guard (_guard_pair).
+def _arg_target(expr: str) -> str {
+    e = str(expr or "").strip();
+    m = re.fullmatch(r"self\.([A-Za-z_]\w*)", e);
+    return str(m.group(1)) if m else e;
+}
+
+def _bound_effects(raw: list[str], pnames: list[str], reads: list[any], src: str, binding: any = None) -> list[dict[str, str]] {
     # tool-level effects name the tool's PARAMETERS; bind each to the carry the
     # node passes for it. `param` keeps the parameter name: the lowering resolves
     # it to the exact argument expression it emits (compiler.jac _bind_arg_list),
@@ -229,29 +259,103 @@ def _bound_effects(raw: list[str], pnames: list[str], reads: list[any], src: str
         # be the content, not the path): no runtime value to compare -> "?"
         # makes the lowering keep a guarded stage sequential
         if (not pe["param"]) and (pe["target"] != tgt0) { pe["param"] = "?"; }
+        # the lowering recorded the exact argument it passes for this parameter
+        # (compiler.jac _bind_args_rec): use it, not the positional guess. The
+        # guess bound write_file's `path` to the CONTENT carry, so two writes of
+        # one text to two files looked like one target (hipaa, 2026-11-30).
+        if pe["param"] and (pe["param"] != "?") and isinstance(binding, dict) {
+            bexp = str(binding.get(pe["param"]) or "");
+            if bexp and (bexp != "None") { pe["target"] = _arg_target(bexp); }
+        }
         pe["why"] = "";
         bound.append(pe);
     }
     return bound;
 }
 
-def _node_effects(n: any, ir: any) -> list[dict[str, str]] {
+# Does declared effect `d` already account for effect `e`? Same rule as a
+# conflict, read as containment: proc:exec covers everything, `*` covers any
+# target, a write covers a read of the same target.
+def _covers(d: dict[str, str], e: dict[str, str]) -> bool {
+    if e["kind"] == "pure" { return True; }
+    if d["kind"] == "proc" { return True; }
+    if d["kind"] != e["kind"] { return False; }
+    if (d["mode"] != e["mode"]) and (not ((d["mode"] == "write") and (e["mode"] == "read"))) { return False; }
+    dt = str(d["target"]);
+    return (dt == "*") or (dt == str(e["target"]));
+}
+
+# The code a node runs, for inference: its tool's body/command, else a
+# node-level inline body. {} = no code to read.
+def _node_code_meta(n: any, tmeta: dict[str, any]) -> dict[str, any] {
+    if str(tmeta.get("body") or "").strip() or str(tmeta.get("command") or "").strip() {
+        return tmeta;
+    }
+    if str(_dct(n).get("body") or "").strip() {
+        return {"body": str(_dct(n).get("body")), "sig": ""};
+    }
+    return {};
+}
+
+# Declared effects are CHECKED, not trusted (review open item 1, probe p1: a tool
+# declared `pure` while rewriting a shared ledger and raced 0/5). Effects the
+# code is seen to have and the declaration misses are ADDED, marked
+# `declared≠code`. Code the inference cannot read keeps its declaration, marked
+# `unverified` (Vinay, 2026-12-07: declarations are what third-party code has).
+def _checked_declared(n: any, declared: list[dict[str, str]], tmeta: dict[str, any],
+                      pnames: list[str], reads: list[any], binding: any) -> list[dict[str, str]] {
+    bname = str(tmeta.get("__builtin") or "");
+    found: list[dict[str, str]] = [];
+    if bname {
+        found = _bound_effects(_slist(_dct(BUILTINS.get(bname)).get("effects")), pnames, reads, "builtin", binding);
+    } else {
+        code_meta = _node_code_meta(n, tmeta);
+        if not code_meta { return declared; }
+        inf = infer_effects_explained(code_meta);
+        if inf.get("effects") is None {
+            why = "unverified: " + str(inf.get("why") or "unknown code");
+            marked: list[dict[str, str]] = [];
+            for d in declared {
+                d2 = dict(d);
+                d2["why"] = why;
+                marked.append(d2);
+            }
+            return marked;
+        }
+        found = _bound_effects(_slist(inf.get("effects")), pnames, reads, "inferred", binding);
+    }
+    out = list(declared);
+    dstr = ", ".join([d["kind"] + ":" + d["mode"] + ("(" + d["target"] + ")" if d["target"] else "") for d in declared]);
+    for e in found {
+        if e["kind"] == "pure" { continue; }
+        if [d for d in declared if _covers(d, e)] { continue; }
+        e2 = dict(e);
+        e2["why"] = "declared≠code: declared [" + dstr + "]";
+        out.append(e2);
+    }
+    # a declared `pure` next to a real effect is no longer true: drop it
+    if len(out) > len(declared) { out = [x for x in out if x["kind"] != "pure"]; }
+    return out;
+}
+
+def _node_effects(n: any, ir: any, binding: any = None) -> list[dict[str, str]] {
     raw_effs = _slist(_dct(n).get("effects"));
     tmeta = _node_tool_meta(n, ir);
     tool_effs = _slist(tmeta.get("effects"));
     reads = _slist(_dct(n).get("reads"));
     pnames = _sig_params(str(tmeta.get("sig", "")));
-    if raw_effs {
+    nt = _ntype(n);
+    declared_raw = raw_effs if raw_effs else tool_effs;
+    if declared_raw {
         # node-level effects name the same things tool-level ones do (the
         # author_direct prompt suggests `fs:write(out)` on the node): bind them
         # through the node's tool signature, or two nodes declaring
         # fs:write(out) / fs:write(path) compared the NAMES as literals
-        return _bound_effects(raw_effs, pnames, reads, "declared");
+        declared = _bound_effects(declared_raw, pnames, reads, "declared", binding);
+        # a model step runs no code of its own to check the declaration against
+        if nt in ["SELECT", "EXTRACT", "MUTATE", "GENERATE", "DELEGATE"] { return declared; }
+        return _checked_declared(n, declared, tmeta, pnames, reads, binding);
     }
-    if tool_effs {
-        return _bound_effects(tool_effs, pnames, reads, "declared");
-    }
-    nt = _ntype(n);
     if nt in ["SELECT", "EXTRACT", "MUTATE", "GENERATE", "DELEGATE"] {
         au = _dct(_dct(n).get("autonomy"));
         if _slist(au.get("tools")) {
@@ -260,19 +364,14 @@ def _node_effects(n: any, ir: any) -> list[dict[str, str]] {
         return [_eff("pure", "none", "", "default")];
     }
     # code to read: the tool's body/command, else a node-level inline body
-    code_meta: dict[str, any] = {};
-    if str(tmeta.get("body") or "").strip() or str(tmeta.get("command") or "").strip() {
-        code_meta = tmeta;
-    } elif str(_dct(n).get("body") or "").strip() {
-        code_meta = {"body": str(_dct(n).get("body")), "sig": ""};
-    }
+    code_meta = _node_code_meta(n, tmeta);
     if code_meta {
         inf = infer_effects_explained(code_meta);
         if inf.get("effects") is None {
             # UNKNOWN is top: conflicts with every other step (proposal step 1)
             return [_eff("proc", "exec", "*", "default", "", str(inf.get("why") or "unknown code"))];
         }
-        effs_i = _bound_effects(_slist(inf.get("effects")), pnames, reads, "inferred");
+        effs_i = _bound_effects(_slist(inf.get("effects")), pnames, reads, "inferred", binding);
         return effs_i if effs_i else [_eff("pure", "none", "", "inferred")];
     }
     if nt == "COMPUTE" {
@@ -492,14 +591,16 @@ def _pack_stages(seg: list[any], deps: dict[str, any], memo: dict[str, any]) -> 
     return stages;
 }
 
-def extract_concurrency(ir: any) -> dict[str, any] {
+def extract_concurrency(ir: any, bindings: any = None) -> dict[str, any] {
     nodes = _nodes(ir);
     by_id: dict[str, any] = {};
     for n in nodes { by_id[str(_dct(n).get("id", ""))] = n; }
     deps = _data_deps(ir);
     effs: dict[str, list[dict[str, str]]] = {};
+    bmap = _dct(bindings);
     for n in nodes {
-        effs[str(_dct(n).get("id", ""))] = _node_effects(n, ir);
+        nid0 = str(_dct(n).get("id", ""));
+        effs[nid0] = _node_effects(n, ir, bmap.get(nid0));
     }
     use_effects = str(os.environ.get("SIGIL_EFFECTS", "1")).strip().lower() not in ["0", "false", "off", "no"];
     segs = _chain_segments(ir);
@@ -558,6 +659,23 @@ def extract_concurrency(ir: any) -> dict[str, any] {
     dlp: list = [];
     stage_guards: dict[str, list[any]] = {};
 
+    # ---- declared effects the code contradicts, or that could not be checked ----
+    if use_effects {
+        for n in nodes {
+            nid1 = str(_dct(n).get("id", ""));
+            miss = [e for e in effs.get(nid1, []) if str(e.get("why") or "").startswith("declared≠code")];
+            if miss {
+                opportunities.append("G6_PAR (declared≠code): node '" + nid1 + "' declares effects its code exceeds; using "
+                    + ", ".join([_eff_str(e) for e in miss]) + " as well");
+            }
+            unv = [e for e in effs.get(nid1, []) if str(e.get("why") or "").startswith("unverified")];
+            if unv {
+                opportunities.append("G6_PAR (unverified): node '" + nid1 + "' declares effects its code cannot be checked against ("
+                    + str(unv[0].get("why"))[len("unverified: "):] + "); trusting the declaration");
+            }
+        }
+    }
+
     # ---- ILP: stage-pack every linear chain segment -------------------------
     for seg in segs {
         for st in _pack_stages(_lst(seg), deps, memo) {
@@ -603,9 +721,6 @@ def extract_concurrency(ir: any) -> dict[str, any] {
                 if (cnt > 1) and (x not in shared) { shared.append(x); }
             }
         }
-        nconc = _dct(_dct(n).get("concurrency"));
-        iso = str(nconc.get("isolation") or _dct(n).get("isolation") or "shared_read").lower();
-        write_isolated = iso in ["private_write", "worktree"];
         for i in range(len(branches)) {
             for j in range(len(branches)) {
                 if i == j { continue; }
@@ -622,7 +737,7 @@ def extract_concurrency(ir: any) -> dict[str, any] {
                                     + "'). False parallelism: hoist the carry to the orchestrator or serialize the branches (A.6 read-shared/write-isolated).");
                             }
                         }
-                        if (i < j) and (not write_isolated) and use_effects {
+                        if (i < j) and use_effects {
                             cp = _conflict_pair(effs.get(str(an), []), effs.get(str(bn), []));
                             if cp {
                                 e_conflict = _eff_str(cp[0]) + " vs " + _eff_str(cp[1]);
@@ -636,7 +751,7 @@ def extract_concurrency(ir: any) -> dict[str, any] {
                                 # not start failing the gate (review risk 7).
                                 if _proven(cp[0], cp[1]) {
                                     issues.append("G6_PAR: PARALLEL '" + sid + "' branches have conflicting side effects (" + e_conflict
-                                        + ")" + where + ". False parallelism: isolate writes (private_write/worktree) or serialize the branches.");
+                                        + ")" + where + ". False parallelism: serialize the branches.");
                                 } else {
                                     opportunities.append("G6_PAR (unproven): PARALLEL '" + sid + "' branches may conflict (" + e_conflict
                                         + ")" + where + "; declare `effects:` on the tools to prove them independent, or serialize the branches.");

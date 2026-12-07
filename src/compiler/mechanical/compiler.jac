@@ -27,6 +27,7 @@ import from src.sigil_agir_yaml { load_agir }
 import from src.sigil_ais { PSEUDO_TOOLS }
 import glob as _glob;
 import textwrap;
+import copy;
 import traceback;
 import yaml;
 
@@ -2311,7 +2312,36 @@ def _exec_repair_lines(tgt: any, aarg: str, tt: str) -> list[any] {
     ];
 }
 
-def _emit_walker(ir: any) -> list[any] {
+# {node id: {param: argument expression}} from the last dry walker pass.
+glob _DRY_BOUND: dict[str, any] = {};
+
+# The arguments the lowering will ACTUALLY pass at each tool call, for the effect
+# analysis. concurrency.jac used to bind an effect's parameter to the node's
+# reads by position; _bind_arg_list uses role rules (a `path` never takes the
+# content carry; a deliverable gets `_outname(self.task, "<carry>.out")`), so the
+# two disagreed: in hipaa, two write_file steps writing review_file.out and
+# technical_file.out both looked like fs:write(answer_md) and were serialized.
+# A dry pass of this same walker emission (stage lowering off, on a copy, with the
+# transpile-scoped globals restored) records them through _bind_args_rec, the
+# record the runtime alias guard already reads, so analysis and code cannot drift.
+def _lowering_bindings(ir: any) -> dict[str, any] {
+    fb = list(_FALLBACKS);
+    im = list(_INTERMEDIATES);
+    _DRY_BOUND.clear();
+    try {
+        _emit_walker(copy.deepcopy(ir), True);
+    } except Exception as _e {
+        _DRY_BOUND.clear();          # no bindings: the analysis falls back to position
+    } finally {
+        _FALLBACKS.clear();
+        _FALLBACKS.extend(fb);
+        _INTERMEDIATES.clear();
+        _INTERMEDIATES.extend(im);
+    }
+    return dict(_DRY_BOUND);
+}
+
+def _emit_walker(ir: any, _dry: bool = False) -> list[any] {
     wlk = _dict(ir.get("walker"));
     fm = _dict(ir.get("_frontmatter"));
     name = wlk.get("name") or (_camel(fm.get("name", "agent")) + "Agent");
@@ -2517,12 +2547,12 @@ def _emit_walker(ir: any) -> list[any] {
     ilp_guards: dict[str, any] = {};
     stage_bodies: dict[str, list[any]] = {};
     bound_rec: dict[str, any] = {};
-    if str(os.environ.get("SIGIL_ILP", "1")).strip().lower() not in ["0", "false", "off", "no"] {
+    if (not _dry) and (str(os.environ.get("SIGIL_ILP", "1")).strip().lower() not in ["0", "false", "off", "no"]) {
         by_nid_map: dict[str, any] = {};
         for n0 in _list(ir.get("nodes")) {
             if isinstance(n0, dict) and n0.get("id") { by_nid_map[str(n0["id"])] = n0; }
         }
-        _conc_info = extract_concurrency(ir);
+        _conc_info = extract_concurrency(ir, _lowering_bindings(ir));
         for stg in _list(_conc_info.get("stages")) {
             sids = [str(x) for x in _list(stg)];
             if len(sids) < 2 { continue; }
@@ -2534,7 +2564,7 @@ def _emit_walker(ir: any) -> list[any] {
     }
     out.append("    #__ILP_HAS_STAGE_DONE__");
 
-    spawn_sibs: list[any] = [];   # [[sibling_walker_name, worker_slot_name, write_isolated], …] emitted after the main walker
+    spawn_sibs: list[any] = [];   # [[sibling_walker_name, worker_slot_name], …] emitted after the main walker
     for n in _list(ir.get("nodes")) {
         if not isinstance(n, dict) { continue; }
         nid = n["id"];
@@ -2897,10 +2927,9 @@ def _emit_walker(ir: any) -> list[any] {
             # I/O-bound worker cognition; N workers finish in ~1x wall-clock, not Nx.
             sib_name = str(name) + _camel(nid) + "Sib";   # name is already CamelCase
             worker = _spawn_worker(nid);
+            spawn_sibs.append([sib_name, worker]);
             conc = _dict(n.get("concurrency"));
-            iso = str(conc.get("isolation") or n.get("isolation") or "shared_read");
-            iso_write = iso.lower() in ["private_write", "worktree"];
-            spawn_sibs.append([sib_name, worker, iso_write]);
+            iso = str(conc.get("isolation") or "shared_read");
             # Fan-out source: a list-typed read carry (data-parallel) > a literal
             # concurrency.spawn list (fixed branches) > the task itself (degenerate).
             list_src = "";
@@ -2914,13 +2943,9 @@ def _emit_walker(ir: any) -> list[any] {
             } else {
                 tasks_expr = "[self.task]";
             }
-            body.append(f"        # PARALLEL {nid}: fan out workers concurrently (isolation: {iso})");
+            body.append(f"        # PARALLEL {nid}: fan out workers concurrently (isolation: {iso}; siblings write-isolated by idx, worktree isolation deferred to host runtime)");
             body.append(f"        _tasks = {tasks_expr};");
-            if iso_write {
-                body.append(f"        _futs = [flow (root spawn {sib_name}(task=_t, idx=_i, workdir=f\".sigil_par_{{_i}}\")) for (_i, _t) in enumerate(_tasks)];");
-            } else {
-                body.append(f"        _futs = [flow (root spawn {sib_name}(task=_t, idx=_i)) for (_i, _t) in enumerate(_tasks)];");
-            }
+            body.append(f"        _futs = [flow (root spawn {sib_name}(task=_t, idx=_i)) for (_i, _t) in enumerate(_tasks)];");
             body.append("        _sibs = [wait _f for _f in _futs];");
             agg = str(writes[0]) if writes else "";
             if agg and (agg in ckeys) {
@@ -3103,27 +3128,21 @@ def _emit_walker(ir: any) -> list[any] {
         out.append(f"walker {spp[0]} {{");
         out.append("    has task: str;");
         out.append("    has idx: int = 0;");
-        out.append("    has workdir: str = \"\";");
         out.append("    has result: str = \"\";");
         out.append("    has ok: bool = True;");
         out.append("    can run with Root entry {");
         out.append("        try {");
-        out.append("            _wtask = self.task;");
-        out.append("            if self.workdir {");
-        # Local import: the module's `os` lives in the ::py:: tools block, which
-        # Jac's checker cannot see, so a bare `os.makedirs` here failed the
-        # COMPILE gate (E1032 "Type is Unknown") on every IR with a SPAWN.
-        out.append("                import os;");
-        out.append("                os.makedirs(self.workdir, exist_ok=True);");
-        out.append("                _wtask = f\"[isolated workdir: {self.workdir}] \" + _wtask;");
-        out.append("            }");
-        out.append(f"            self.result = str({spp[1]}(_wtask));");
+        out.append(f"            self.result = str({spp[1]}(self.task));");
         out.append("        } except Exception as _e {");
         out.append("            self.result = \"spawn worker error: \" + str(_e)[:200];");
         out.append("            self.ok = False;");
         out.append("        }");
         out.append("    }");
         out.append("}");
+    }
+    if _dry {
+        _DRY_BOUND.clear();
+        _DRY_BOUND.update(bound_rec);
     }
     return [_j("\n", out), name];
 }

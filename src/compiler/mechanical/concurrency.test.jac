@@ -200,7 +200,11 @@ test "proc:exec effect conservatively serializes with fs:read" {
     assert not [s for s in c["stages"] if len(s) >= 2];
 }
 
-test "PARALLEL branches with conflicting fs:write effects raise G6_PAR unless isolated" {
+# A declared `isolation:` does not exempt the branches: nothing in the lowered
+# module gives a sibling its own directory, so private_write/worktree once
+# silenced a conflict the workers still had (the cosmetic isolation of 10e275a,
+# removed 2026-12-07).
+test "PARALLEL branches with conflicting fs:write effects raise G6_PAR, isolation declared or not" {
     ir_shared = {
         "nodes": [
             _n("s", ntype="PARALLEL"),
@@ -226,7 +230,9 @@ test "PARALLEL branches with conflicting fs:write effects raise G6_PAR unless is
         "walker": {"carries": {}}
     };
     c_iso = extract_concurrency(ir_iso);
-    assert not c_iso["issues"];
+    assert len(c_iso["issues"]) == 1;
+    assert "conflicting side effects" in str(c_iso["issues"][0]);
+    assert "private_write" not in str(c_iso["issues"][0]);
 }
 
 # ---- 2026-11-29 soundness round: carry WAR/WAW, unknown = top, inference,
@@ -429,4 +435,111 @@ test "a guarded link ends the chain (control dependence)" {
     ir["edges"][1] = {"from": "b", "to": "c", "guard": "otherwise"};
     c2 = extract_concurrency(ir);
     assert [s for s in c2["stages"] if len(s) >= 2] == [["b", "c"]], c2["stages"];
+}
+
+# ---- 2026-12-07: declared effects are checked against the code (probe p1), and
+# ---- effect targets bind through the lowering's own argument expressions
+
+def _lie_ir(effects: list[any]) -> dict[str, any] {
+    ta = _rmw_tool(["a"], "/tmp/ledger.json");
+    tb = _rmw_tool(["b"], "/tmp/ledger.json");
+    ta["effects"] = list(effects);
+    tb["effects"] = list(effects);
+    return {
+        "nodes": [
+            {"id": "a", "type": "COMPUTE", "owner": "code", "reads": ["task"], "writes": []},
+            {"id": "b", "type": "COMPUTE", "owner": "code", "reads": ["task"], "writes": []}
+        ],
+        "edges": [_e("a", "b")],
+        "walker": {"carries": {}},
+        "tools": {"ta": ta, "tb": tb}
+    };
+}
+
+test "a declared pure tool whose code rewrites a file is serialized (p1)" {
+    ir = _lie_ir(["pure"]);
+    effs = _node_effects(ir["nodes"][0], ir);
+    assert [e for e in effs if e["kind"] == "fs" and e["mode"] == "write" and e["target"] == "/tmp/ledger.json"], effs;
+    assert not [e for e in effs if e["kind"] == "pure"], effs;
+    assert str(effs[0]["why"]).startswith("declared≠code"), effs;
+    c = extract_concurrency(ir);
+    assert not [s for s in c["stages"] if len(s) >= 2], c["stages"];
+    assert [o for o in c["opportunities"] if "G6_PAR (declared≠code)" in str(o) and "'a'" in str(o)], c["opportunities"];
+}
+
+test "a declaration that covers what the code does is kept as written" {
+    ir = _lie_ir(["fs:write(*)"]);
+    effs = _node_effects(ir["nodes"][0], ir);
+    assert len(effs) == 1 and effs[0]["src"] == "declared" and effs[0]["target"] == "*", effs;
+    c = extract_concurrency(ir);
+    assert not [o for o in c["opportunities"] if "declared≠code" in str(o)], c["opportunities"];
+}
+
+test "a declaration on code that cannot be read is trusted, with an unverified note" {
+    ir = {
+        "nodes": [
+            {"id": "a", "type": "COMPUTE", "owner": "code", "reads": ["task"], "writes": ["r1"]},
+            {"id": "b", "type": "COMPUTE", "owner": "code", "reads": ["task"], "writes": ["r2"]}
+        ],
+        "edges": [_e("a", "b")],
+        "walker": {"carries": {}},
+        "tools": {
+            "ta": {"sig": "(task: str) -> str", "serves": ["a"], "effects": ["pure"], "body": "import openpyxl\nreturn ''"},
+            "tb": {"sig": "(task: str) -> str", "serves": ["b"], "body": "return task.upper()"}
+        }
+    };
+    effs = _node_effects(ir["nodes"][0], ir);
+    assert effs[0]["kind"] == "pure" and effs[0]["src"] == "declared", effs;
+    assert str(effs[0]["why"]).startswith("unverified") and "openpyxl" in effs[0]["why"], effs;
+    c = extract_concurrency(ir);
+    assert [s for s in c["stages"] if len(s) >= 2] == [["a", "b"]], c["stages"];
+    assert [o for o in c["opportunities"] if "G6_PAR (unverified)" in str(o)], c["opportunities"];
+}
+
+test "a builtin is checked against its audited effects, not re-inferred" {
+    # the write_file body calls `globals` (inference: unknown) — its table entry
+    # fs:write(path) is what counts; a stub declaring `pure` gets it added back
+    ir = {
+        "nodes": [
+            {"id": "a", "type": "ACT", "owner": "code", "tool": "write_file", "reads": ["out_path", "d1"], "writes": []}
+        ],
+        "edges": [],
+        "walker": {"carries": {}},
+        "tools": {"write_file": {"effects": ["pure"]}}
+    };
+    effs = _node_effects(ir["nodes"][0], ir);
+    assert [e for e in effs if e["kind"] == "fs" and e["mode"] == "write" and e["target"] == "out_path"], effs;
+    assert not [e for e in effs if e["kind"] == "proc"], effs;
+    ir["tools"] = {};
+    effs2 = _node_effects(ir["nodes"][0], ir);
+    assert len(effs2) == 1 and effs2[0]["target"] == "out_path" and not effs2[0]["why"], effs2;
+}
+
+test "effect targets bind through the lowering's argument expressions (hipaa)" {
+    # both steps pass the CONTENT carry first; by position both looked like
+    # fs:write(answer_md) and were serialized, though they write two files
+    ir = {
+        "nodes": [
+            {"id": "a", "type": "ACT", "owner": "code", "tool": "write_file", "reads": ["answer_md"], "writes": ["review_file"]},
+            {"id": "b", "type": "ACT", "owner": "code", "tool": "write_file", "reads": ["answer_md"], "writes": ["technical_file"]}
+        ],
+        "edges": [_e("a", "b")],
+        "walker": {"carries": {}}
+    };
+    c0 = extract_concurrency(ir);
+    assert not [s for s in c0["stages"] if len(s) >= 2], c0["stages"];   # no bindings: unchanged
+    bnd = {
+        "a": {"path": "_outname(self.task, \"review_file.out\")", "content": "self.answer_md"},
+        "b": {"path": "_outname(self.task, \"technical_file.out\")", "content": "self.answer_md"}
+    };
+    c = extract_concurrency(ir, bnd);
+    assert [s for s in c["stages"] if len(s) >= 2] == [["a", "b"]], c["stages"];
+    g = c["stage_guards"]["a"][0];
+    assert g[3] == "_outname(self.task, \"review_file.out\")" and g[4] == "path", g;
+    # one and the same argument expression is a static conflict
+    bnd["b"]["path"] = bnd["a"]["path"];
+    c2 = extract_concurrency(ir, bnd);
+    assert not [s for s in c2["stages"] if len(s) >= 2], c2["stages"];
+    # a bare `self.<carry>` argument is that carry's name
+    assert _arg_target("self.out_path") == "out_path";
 }

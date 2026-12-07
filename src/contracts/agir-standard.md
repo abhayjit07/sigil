@@ -38,7 +38,11 @@ its body (`src/compiler/mechanical/effects.jac`: `open`/`pathlib`/`os`/`shutil` 
 `subprocess`, `requests`/`urllib`, `os.environ`, parameter mutation); a shell `command:` is
 `proc:exec`. Code it cannot model (dynamic code, an unmodelled import, an unknown call) is
 **top** — `proc:exec`, conflicting with every other step — never `pure`. A declared effect is
-trusted as written. Effects let the compiler run independent chain steps as one `flow`/`wait`
+**checked** against the code: whatever the inference finds that the declaration misses is added
+(an advisory `G6_PAR (declared≠code)` note says so), and a builtin is checked against its audited
+table instead. Only code the inference cannot read keeps its declaration as written, with a
+`G6_PAR (unverified)` note. A target that names a tool parameter is bound to the exact argument
+the lowering passes for it. Effects let the compiler run independent chain steps as one `flow`/`wait`
 stage; two steps whose targets have different names but may hold one value at run time run in
 parallel only after a runtime check of the actual values.
 
@@ -100,7 +104,7 @@ self.<writes[0]> = [str(...) if str carry]  _<tool>(<reads bound per §4>);
   else back-edge. Never an unconditional self-`++>`.
 - **CALL:** `target` sub-IR → a `by llm()` sub-slot (or inlined sub-walker) that writes its carries.
 - **PARALLEL:** fan-out. Source = a `list[…]` `reads` carry (data-parallel: one sibling per
-  element) or a literal `concurrency.spawn: […]`; `isolation`: private_write / shared_read / worktree.
+  element) or a literal `concurrency.spawn: […]`; `isolation`: private_write / shared_read.
   Lowers to `flow`/`wait` over `root spawn <Sib>` — a self-contained sibling walker that runs
   one worker slot (`<node>_worker`, its own scoped `by llm`) per sub-task — with results joined
   back into the `writes` carry (a `list`, or newline-joined for a `str` carry). Real

@@ -555,6 +555,178 @@ Runs [EVALUATION_PLAN_3H.md](EVALUATION_PLAN_3H.md) Phases 0–3 plus the orderi
   - The `hipaa` drafting call takes 16–21 s.
 - **Claims are kept to measured data.** The report says the speedup comes from the parallel lowering and that effects only remove parallelism. It also says no compiled skill has yet shown a carries-only race.
 
+### 2026-12-07: Status check against the proposal and the report (Vinay, with Claude Code)
+
+- **Read-only review.** I read the proposal, `report/main.pdf` and this log, and checked them against `git log`. No code changed and no tests ran.
+- **Corrections to earlier entries:**
+  - The 2026-11-30 entries say the work was "not committed yet". It has been committed since: `71576ef` (corrected `results.md`, the evaluation plans, the log), `cbf0c48` (`experiments/effects/` evaluation scripts and `eval_runs/`) and `9aaa600` (the report). The tree on `feature/effect-extension` is clean.
+  - The `$S/main-wt` worktree of `main` is still registered. `git worktree list` marks it `prunable`, so its directory is gone; `git worktree prune` would remove the entry.
+- **The report agrees with this log.** Its Limitations section lists the same open items as the 2026-11-30 entries: trusted declarations (p1), positional target binding (hipaa), third-party imports as top, no parallel map, cosmetic isolation, the upstream SPAWN late binding, and a small evaluation.
+- **Status table:** unchanged from the 2026-11-30 run.
+
+### 2026-12-07: Worktree pruned, and the open items triaged (Vinay, with Claude Code)
+
+**Progress**
+- I ran `git worktree prune -v`, which printed "Removing worktrees/main-wt: gitdir file points to non-existent location". `git worktree list` now shows only the main checkout. This closes the "removing the `$S/main-wt` worktree" item from the 2026-11-30 entry.
+
+**Analysis** (answers Vinay asked for; no code changed)
+- **Proposal scope.**
+  - PARALLEL `private_write`/`worktree` isolation is not part of the proposal. It came in with `10e275a`.
+  - Its one real hazard: when a PARALLEL declares it, the G6_PAR effect check is skipped, even though nothing is isolated at run time.
+- **Precision of target binding (2026-11-30, finding 1).** This is not a soundness bug. It only loses parallelism.
+  - In `hipaa`, the pair `emit_review` / `emit_technical_assessment` gets `fs:write(answer_md)` twice, because `write_file`'s first parameter (`path`) is bound to the step's first read (`answer_md`).
+  - The lowered code writes `review_file.out` and `technical_file.out` (`eval_runs/lowered/hipaa-compliance.effects.jac`, lines 2208 and 2214).
+  - Both steps are millisecond file writes, so fixing this would not change the measured times. It belongs to proposal step 2.
+- **DLP candidates.** All 7 are in `csv-clean`. They are code steps over a short list of header names, so a parallel map there would show almost no speedup.
+- **Upstream SPAWN late binding.** It is at `compiler.jac:2920` and `:2922`: `[flow (root spawn Sib(task=_t, idx=_i…)) for (_i, _t) in enumerate(_tasks)]`. It is still unverified at run time.
+
+**Decisions**
+- Vinay deferred two items to later: the size of the evaluation (more tasks and skills), and the smaller items (the `contact_to_csv` call loop, third-party imports counted as top, `discretionary` edges, interleaved TUI trace lines).
+
+**Open questions**
+- [x] Fix the target binding (bind through `_bind_arg_list`), or leave it as a documented limitation? **Fixed** (Vinay, 2026-12-07): see the next entry.
+- [x] For isolation: stop it from skipping the G6_PAR check, or leave it and document it? **Removed** (Vinay, 2026-12-07): the code `10e275a` added was deleted, since it isolated nothing and the proposal does not ask for it.
+- [x] Fix and test the upstream SPAWN late binding, or leave it as an upstream note? **Probe it, change no upstream code** (Vinay, 2026-12-07). The probe confirmed the bug; see the next entry.
+
+### 2026-12-07: Declared effects checked against the code, effect targets bound like the lowering, cosmetic isolation removed, SPAWN late binding confirmed (Vinay, with Claude Code)
+
+Works through the plan agreed on 2026-12-07. Nothing committed yet.
+
+**Decisions** (Vinay)
+- Fix p1: declared effects must be checked against the code too.
+- When the code cannot be analysed (e.g. it imports openpyxl) but declares effects: trust the declaration, with an advisory `unverified` note.
+- Fix the positional target binding.
+- Delete the PARALLEL isolation code that `10e275a` added.
+- Probe the upstream SPAWN bug, but change no upstream code.
+- **Do not re-run the evaluation with Claude Code now, and do not update the report yet.** Both happen at the end. So no census, replay or report rebuild was done; checks below are unit tests, `jac check` of lowered modules, and mock-model runs only.
+- The parallel map (DLP), the evaluation size and the small items stay deferred.
+
+**Implementation**
+
+*1. Declared effects are checked, not trusted (`src/compiler/mechanical/concurrency.jac`). Closes open item 1 of the `6a38a6a` entry (p1).*
+- `_node_effects` no longer returns declared effects straight away. For a code step (not a model step) it calls the new `_checked_declared`, which works as follows.
+  - **Built-in tools** (or a bodiless stub named after one, which the lowering fills with the built-in's code) are checked against the built-in's audited table in `toolib.jac`, not re-inferred. Re-inferring them fails: `write_file` uses `globals`, `http_get` uses `urllib.request.Request`, and `read_file` would lose its `path` target to `*`. The new `_mark_builtin` tags such a tool and copies the built-in's `sig` when the stub has none, as `_normalize_builtins` does.
+  - **Code that can be read:** the effects the inference finds that the declaration does not cover (new `_covers`: `proc` covers all, `*` covers any target, a write covers a read) are added, with `why: "declared≠code: declared [...]"`. A declared `pure` is dropped once a real effect is added.
+  - **Code that cannot be read:** the declaration is kept, with `why: "unverified: <reason>"`.
+  - New helper `_node_code_meta`, shared with the existing inference path.
+- `extract_concurrency` adds advisory notes: `G6_PAR (declared≠code)` and `G6_PAR (unverified)`. They never fail a compile.
+
+*2. Effect targets bind through the lowering's own arguments (`concurrency.jac`, `compiler.jac`). Closes finding 1 of the 2026-11-30 run (hipaa).*
+- `extract_concurrency(ir, bindings=None)`, `_node_effects(n, ir, binding)` and `_bound_effects(…, binding)`: when the lowering recorded the argument it passes for an effect's parameter, the target is that expression. A bare `self.<carry>` becomes the carry name (new `_arg_target`).
+  - Two different expressions → the existing runtime alias guard.
+  - The same expression → a static conflict.
+  - No bindings (the G6_PAR gate in `gates.jac`, `census.jac`) → unchanged.
+- `compiler.jac`:
+  - New `_lowering_bindings(ir)` runs a dry pass of `_emit_walker(copy.deepcopy(ir), True)`: stage lowering off, `_FALLBACKS` and `_INTERMEDIATES` saved and restored. It collects `bound_rec`, the `{param: argument}` record that `_bind_args_rec` already fills at every tool call.
+  - New glob `_DRY_BOUND`, new `import copy`, and a new `_dry` parameter on `_emit_walker`.
+  - `extract_concurrency(ir, _lowering_bindings(ir))` is the call the lowering now makes.
+
+*3. Cosmetic PARALLEL isolation removed (`compiler.jac`, `concurrency.jac`, contracts, tests).*
+- **`compiler.jac`:** the SPAWN lowering is back to upstream `c62f8b4` text exactly (`git diff c62f8b4` no longer shows it):
+  - the `iso` read without the `n.get("isolation")` fallback;
+  - the two-element `spawn_sibs`;
+  - one `_futs = [flow (root spawn …)]` line, with its original comment;
+  - a sibling walker without `workdir`, `os.makedirs` or the `[isolated workdir: …]` prefix.
+- **`concurrency.jac`:** `iso` / `write_isolated` removed. The PARALLEL effect check (ours) now runs whatever `isolation:` says. The hard-issue text no longer suggests "isolate writes (private_write/worktree)".
+- **Contracts:** `worktree` is removed from the isolation lists in `agir-primitives.md` and `agir-standard.md`. Upstream's `private_write` / `shared_read` / `orchestrator_owned` stay.
+- **Tests:**
+  - Deleted the `compiler.test.jac` test "PARALLEL with worktree/private_write isolation passes per-sibling workdir".
+  - `concurrency.test.jac`'s PARALLEL test now asserts that a proven conflict is flagged **with** `isolation: private_write` too.
+
+*4. Docs.* The `agir-standard.md` effects paragraph now says declared effects are checked (and how), not "trusted as written".
+
+*5. Benchmark and probe (`experiments/effects/`).*
+- **`bench.py`:** p1's expectation is now "serialized: the inferred write overrides the false `pure` declaration".
+- **New `spawn_probe.py`:** lowers one PARALLEL over N literal sub-tasks and runs it against a mock model that sleeps and records which sub-task each worker call received. Output goes to `spawn_probe_results.json` (n=8) and `spawn_probe_results_n32.json` (n=32).
+  - The first version counted workers from the run's report, which is truncated after about 20 workers. It now counts what the mock received.
+
+**How it was verified** (jac 0.37.25, uncommitted tree)
+
+| Check | Command | Result |
+|---|---|---|
+| Analysis annex | `jac test src/compiler/mechanical/concurrency.test.jac` | 60 passed (was 55; +5 new) |
+| Lowering annex | `jac test src/compiler/mechanical/compiler.test.jac` | 151 passed |
+| Inference | `jac test src/compiler/mechanical/effects.test.jac` | 14 passed |
+| Lowering regressions | `jac test src/lowering_fix_tests.jac` | 211 passed |
+| Core CI group | `jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac` | 4312 passed, 0 failed, 1 crashed (the known `lowering_fix_tests` worker exit; the file passes alone) |
+| AI CI group | `jac test src/compiler/ai/*.test.jac` | 3574 passed |
+| Lower + `jac check` | `drive.sh lower` over `examples/*/*.agir`, `docs/reference/agir-cookbook/*.agir`, the hipaa IR | 10/10 `check: ok` |
+
+- **New tests in `concurrency.test.jac`:**
+  - a declared-`pure` read-modify-write is serialized, with a `declared≠code` note (p1);
+  - a declaration covering the code is kept as written;
+  - unreadable code (openpyxl) with a declaration is trusted, with an `unverified` note;
+  - a built-in stub that declares `pure` gets `fs:write(out_path)` back, and the built-in's own effects are not re-inferred;
+  - bindings turn hipaa's double `fs:write(answer_md)` into a guarded stage; the same expression stays a conflict; no bindings is unchanged.
+- **`compiler.test.jac`:**
+  - The ILP test's old "conflict" case (both steps read `path_a`) is now expected to lower as a **guarded stage**. The code it generates writes `res_a.out` and `res_b.out`, so the old expectation was the false conflict. A real conflict (two bodies writing `ledger.json`) replaces it and stays sequential.
+  - New test "the effect analysis sees the lowering's argument bindings; the dry pass leaks nothing": the hipaa shape lowers to `_ilp_distinct([["fs", _outname(self.task, "review_file.out"), _outname(self.task, "technical_file.out")]])`, which passes `jac check`.
+  - The same IR **without** a declared `write_file` tool stays sequential: the lowering then writes both deliverables through `_write_artifact` to one file, `answer_md.out`, a real conflict.
+  - Running `_lowering_bindings` leaves the `SIGIL_ILP=0` output byte-identical.
+- **hipaa lowering** (`drive.sh lower …/hipaa-compliance.agir`): now 2 parallel stages instead of 1. The new one is `emit_review ∥ emit_technical_assessment`, behind a runtime guard comparing the two `_outname(…)` paths.
+- **p1 and p10, mock model** (`bench.py --runs 5 --only p1_declared_lie,p10_distinct_paths`):
+
+  | Probe | seq | carries-only | effects |
+  |---|---|---|---|
+  | p1 | 5/5, 2.06 s | 0/5, 1.05 s | **5/5, 2.05 s** (serialized; was 0/5) |
+  | p10 | 5/5, 2.05 s | 5/5, 1.04 s | 5/5, 1.04 s (runtime guard → parallel) |
+
+  `bench.py` rewrites `results.md`/`.json`. The committed 2026-11-29 files were restored afterwards: re-running the whole benchmark is part of the deferred re-evaluation.
+
+**SPAWN late binding: confirmed** (`python3 experiments/effects/spawn_probe.py`)
+
+| Sub-tasks | Mock delay | Runs | Every worker got its own sub-task |
+|---|---|---|---|
+| 8 | 0.3 s | 30 | **30/30** |
+| 32 | 0.02 s | 30 | **0/30** |
+
+- **What happens with 32 sub-tasks, identically in every run:** workers 0–13 receive sub-tasks 0–13, and workers 14–31 all receive `SUBTASK_31`. Sub-tasks 14–30 never run, and nothing reports an error.
+- **Cause:** Jac's `flow` reads `_t` when the pool thread starts. Upstream's comprehension `[flow (root spawn Sib(task=_t, idx=_i)) for (_i, _t) in enumerate(_tasks)]` is correct only while every launch starts at once. Workers queued behind a full pool start after the comprehension has ended, and see its last value. The pool on this machine appears to run 14 at a time (inferred from the cut-off, not measured).
+- **Scope:**
+  - Upstream code, present since before our work (`c62f8b4`). Per the decision above, it is **not changed**.
+  - It does not affect effect inference or our stage lowering: PARALLEL is a barrier and never joins an ILP stage, and our stages launch each step through a constant callee (`flow self._stg_<id>()`).
+  - It affects any skill whose PARALLEL fans out over more sub-tasks than the pool holds.
+
+**Still open**
+- The re-evaluation is deferred until the end: full `bench.py`, census, hipaa replay, and the report (`main.tex`, PDF).
+  - Expected changes: p1 serialized and 5/5; hipaa 2 stages, 1 of them guarded.
+  - The report's Limitations should drop trusted declarations, positional binding and cosmetic isolation, and state the SPAWN bug as confirmed.
+- **Precision left behind on purpose:** effects of unreadable third-party code are still declared-or-top. A declaration on such code is now trusted, with a note.
+- **Upstream:** SPAWN late binding (above). Also, two `write_file` ACT steps with no declared tool write the same `<content>.out` file. That conflict is real, and our analysis keeps such steps sequential.
+
+**Progress against the proposal (updated; replaces the table in the 2026-11-30 run entry for current status)**
+
+| Step | Status | Notes |
+|---|---|---|
+| 1. Infer effects statically | **Done for Python and shell bodies; declarations checked** | Declared effects are unioned with what the code is seen to do. Built-ins are checked against their audited table. Only unreadable code keeps an unchecked declaration, flagged `unverified`. Idempotence is not inferred. |
+| 2. Add effect edges | **Done** | Targets bind through the lowering's own argument expressions, so the analysis and the code agree. Different expressions get a runtime alias guard. |
+| 3. Schedule into stages | **Done** | Unchanged. |
+| 4. Lower to Jac | **Done for ILP stages; parallel map not started** | Cosmetic PARALLEL isolation removed; the SPAWN lowering is back to upstream's. |
+| 5. Validate and measure | **Mostly done; re-run pending** | p1 now 5/5 in effects mode (mock). The full benchmark, census, replay and report update are deferred to the end. |
+
+### 2026-12-07: How to run the final evaluation: the paper's setup, and Claude Code vs the API (Vinay, with Claude Code)
+
+**Analysis** (from `project_docs/Sigil_arxiv_paper.pdf`, §4 and Appendix B; no code or runs)
+- **What the paper measures.** It compares Sigil against a ReAct agent given the SKILL.md, on three questions:
+  - adherence (RQ1): 11 compliance skills × 3 tasks × 3 runs, judged by GPT-5 against expert-reviewed requirement DAGs (directed acyclic graphs);
+  - runtime tokens (RQ2): tokens per call and total;
+  - SkillsBench pass rate (RQ3), through an OpenHands agent.
+- **Models in the paper.**
+  - Runtime: Claude Opus 5, GLM-5.2, GPT-4o, Llama-3.1-8B.
+  - Compile: Opus 5, GLM-5.3, GPT-5.6-Sol.
+  - The models are called directly (byLLM/litellm). The paper reports no wall-clock latency.
+- **Our claim is narrower.** It is effect-parallel Sigil against sequential Sigil, so the baseline is our own `SIGIL_ILP=0` lowering, not SKILL.md.
+  - Primary metrics: wall-clock speedup, and correctness under shuffled stage orders, both from the proposal.
+  - Secondary: no regression on the paper's metrics. Tokens should be identical by construction, since the same calls are made in a different order. Adherence can change only through reordering, which the ordering audit covers.
+- **Why the Claude Code adapter (`src/sigil_claude_cc.jac`) is a poor fit for timing.**
+  - Every model call is a `claude -p` subprocess, so process start-up is added to each step's latency.
+  - Each call carries a fixed agent preamble plus Claude Code's own system prompt. The recorded calls show about 2.5k cached prompt tokens per call. So prompts and token counts are not the paper's.
+  - The subscription's session limits already stopped one run (the 429 on 2026-11-29). Concurrent calls may also be throttled, which would confound the very speedup being measured.
+- **The API** gives raw prompts, per-call token usage and real concurrency, like the paper's setup.
+
+**Open questions**
+- [ ] Run the final evaluation through the Anthropic API (recommended), or through Claude Code? Which model for compiling, and which for running?
+
 ## Files touched so far
 
 | Area | Files |
@@ -568,4 +740,6 @@ Runs [EVALUATION_PLAN_3H.md](EVALUATION_PLAN_3H.md) Phases 0–3 plus the orderi
 | Agent instructions | `CLAUDE.md`, `AGENTS.md` |
 | Evaluation | `project_docs/EVALUATION_PLAN.md`, `EVALUATION_PLAN_3H.md`, `experiments/effects/` |
 | Report (2026-11-30) | `project_docs/report/main.tex`, `references.bib`, `main.pdf` |
+| Declared-effect check, binding, isolation removal (2026-12-07) | `src/compiler/mechanical/concurrency.jac`, `concurrency.test.jac`, `compiler.jac`, `compiler.test.jac`, `src/contracts/agir-standard.md`, `agir-primitives.md`, `experiments/effects/bench.py` |
+| SPAWN probe (2026-12-07) | `experiments/effects/spawn_probe.py`, `spawn_probe_results.json`, `spawn_probe_results_n32.json` |
 | Evaluation run (2026-11-30) | `experiments/effects/census.jac`, `census_report.py`, `trace_effects.py`, `replay_runner.jac`, `replay_eval.py`, `call_summary.py`, `census.md`, `census_raw.jsonl`, `trace.md`, `trace.json`, `replay_results.md`, `replay_results.json`, `eval_runs/` |
