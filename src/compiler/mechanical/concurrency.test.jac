@@ -543,3 +543,34 @@ test "effect targets bind through the lowering's argument expressions (hipaa)" {
     # a bare `self.<carry>` argument is that carry's name
     assert _arg_target("self.out_path") == "out_path";
 }
+
+# ---- 2026-12-07: shell commands are read (shell_effects.jac), not top
+
+def _cmd_ir(cmd_a: str, cmd_b: str) -> dict[str, any] {
+    return {
+        "nodes": [
+            {"id": "a", "type": "COMPUTE", "owner": "code", "reads": ["task"], "writes": []},
+            {"id": "b", "type": "COMPUTE", "owner": "code", "reads": ["task"], "writes": []}
+        ],
+        "edges": [_e("a", "b")],
+        "walker": {"carries": {}},
+        "tools": {
+            "ta": {"sig": "() -> str", "serves": ["a"], "command": cmd_a},
+            "tb": {"sig": "() -> str", "serves": ["b"], "command": cmd_b}
+        }
+    };
+}
+
+test "two shell steps writing different files pack (behind a guard); one file serializes" {
+    c = extract_concurrency(_cmd_ir("sleep 1 && echo A > /tmp/a.txt", "sleep 1 && echo B > /tmp/b.txt"));
+    assert [s for s in c["stages"] if len(s) >= 2] == [["a", "b"]], c["stages"];
+    assert "a" in c["stage_guards"], c;
+    c2 = extract_concurrency(_cmd_ir("sleep 1 && echo A > /tmp/a.txt", "echo B > /tmp/a.txt"));
+    assert not [s for s in c2["stages"] if len(s) >= 2], c2["stages"];
+    # a command the reader cannot follow is still top
+    c3 = extract_concurrency(_cmd_ir("python3 job.py", "echo B > /tmp/b.txt"));
+    assert not [s for s in c3["stages"] if len(s) >= 2], c3["stages"];
+    ir3 = _cmd_ir("python3 job.py", "echo B > /tmp/b.txt");
+    effs = _node_effects(ir3["nodes"][0], ir3);
+    assert effs[0]["kind"] == "proc" and str(effs[0]["why"]).startswith("shell: "), effs;
+}

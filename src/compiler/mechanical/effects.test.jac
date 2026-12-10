@@ -5,8 +5,15 @@ def _inf(body: str, sig: str = "(path: str) -> str") -> any {
     return infer_tool_effects({"sig": sig, "body": body});
 }
 
-test "a shell command or shell body runs a process" {
-    assert infer_tool_effects({"command": "pandoc in.md -o out.pdf"}) == ["proc:exec"];
+# Until 2026-12-07 every `command:` was proc:exec. It is now read
+# (shell_effects.jac); a command the reader cannot follow is unknown (None).
+test "a shell command is read for its files; a shell body still runs a process" {
+    assert sorted(infer_tool_effects({"command": "pandoc in.md -o out.pdf"})) == ["fs:read(in.md)", "fs:write(out.pdf)"];
+    assert infer_tool_effects({"command": "python3 make_report.py"}) is None;
+    assert str(infer_effects_explained({"command": "python3 make_report.py"})["why"]).startswith("shell: "), "why";
+    # parameters: a placeholder, else appended at the end (as _run_cmd does)
+    assert sorted(infer_tool_effects({"sig": "(src: str, dst: str) -> str", "command": "cp {src} {dst}"})) == ["fs:read(src)", "fs:write(dst)"];
+    assert infer_tool_effects({"sig": "(path: str) -> str", "command": "wc -l"}) == ["fs:read(path)"];
     assert _inf("pandoc $1 -o $2 | tee log") == ["proc:exec"];
 }
 
@@ -46,9 +53,18 @@ test "pathlib, os and shutil calls are modelled" {
     assert _inf("import os\nreturn str(os.listdir(path))") == ["fs:read(path)"];
 }
 
-test "subprocess and os.system run a process" {
-    assert _inf("import subprocess\nreturn subprocess.run(['ls'], capture_output=True).stdout") == ["proc:exec"];
-    assert _inf("import os\nos.system('ls')\nreturn ''") == ["proc:exec"];
+test "subprocess and os.system: a static command is read, anything else runs a process" {
+    # a static command: its own effects (shell_effects.jac), since 2026-12-07
+    assert _inf("import subprocess\nreturn subprocess.run(['ls'], capture_output=True).stdout") == ["fs:read(.)"];
+    assert _inf("import os\nos.system('ls')\nreturn ''") == ["fs:read(.)"];
+    assert _inf("import subprocess\nsubprocess.run(['cp', path, 'backup.txt'])\nreturn ''") == ["fs:read(path)", "fs:write(backup.txt)"];
+    assert _inf("import subprocess\nsubprocess.run('sort ' + path + ' > out.txt', shell=True)\nreturn ''") == ["proc:exec"];
+    assert _inf("import subprocess\nsubprocess.run('grep x a.txt > b.txt', shell=True)\nreturn ''") == ["fs:write(b.txt)", "fs:read(a.txt)"];
+    # a cwd= makes every relative path unknown
+    assert _inf("import subprocess\nsubprocess.run(['rm', 'x.txt'], cwd='/tmp/w')\nreturn ''") == ["fs:write(*)"];
+    # a command the reader cannot follow, or a computed argv: a process
+    assert _inf("import subprocess\nsubprocess.run(['python3', 'job.py'])\nreturn ''") == ["proc:exec"];
+    assert _inf("import subprocess\nargs = ['ls']\nsubprocess.run(args)\nreturn ''") == ["proc:exec"];
 }
 
 test "requests reads and writes the network" {

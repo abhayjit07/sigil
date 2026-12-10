@@ -727,6 +727,106 @@ Works through the plan agreed on 2026-12-07. Nothing committed yet.
 **Open questions**
 - [ ] Run the final evaluation through the Anthropic API (recommended), or through Claude Code? Which model for compiling, and which for running?
 
+### 2026-12-07: Shell commands are read for their effects (proposal step 1) (Vinay, with Claude Code)
+
+**Decisions**
+- Vinay asked for the "read shell strings" part of proposal step 1. Until now a shell command was always `proc:exec` (top): it conflicted with every step and never ran in parallel.
+
+**Implementation**
+- **New `src/compiler/mechanical/shell_effects.jac`** (judgment-free, mechanical half). Three entry points:
+  - `command_effects(cmd, params)`: a tool's `command:`, read the way `_run_cmd` runs it. `_cmd_line` mirrors `compiler.jac` `_cmd_prefix`: first line only, comment dropped, cut after a `.py` script or `-m <module>`. Each `{param}` placeholder becomes that parameter, and a parameter with no placeholder is appended at the end of the line, as at run time.
+  - `script_effects(script, cwd_known)`: a shell string.
+  - `argv_effects(words, cwd_known)`: an argv list with no shell.
+- **What it reads:**
+  - shlex tokenizing; the separators `|`, `||`, `&&`, `;`, `&`;
+  - redirections `>`, `>>`, `<`, `<>`, `&>`, `>&`; `/dev/null` and fd duplications such as `2>&1` are not files;
+  - leading `VAR=value` words; `cd`, after which every relative path becomes `*`.
+- **A table of commands with the operands each reads or writes:**
+  - read-only: `cat`, `head`, `wc`, `ls`, `diff`, …;
+  - writes: `touch`, `mkdir`, `rm`, `mv`, `tee`, `chmod`;
+  - `cp`/`ln` (last operand written);
+  - `sort -o`, `uniq in out`;
+  - `grep`/`rg` (pattern skipped, `-r` reads `.`);
+  - `jq` (filter skipped);
+  - `awk` (program skipped);
+  - `sed` (`-i` writes);
+  - `find` (start points read);
+  - `curl`/`wget` (`net:read`, or `net:write` when it sends data; `-o`/`-O` write a file);
+  - `pandoc`, `pdftotext`, `zip`, `unzip`;
+  - commands with no file effect: `echo`, `sleep`, `tr`, ….
+- **Targets:** a literal path, a parameter, or `*` when the path is built at run time (`$VAR`, a glob, `~`, a brace expansion, text around a placeholder, a relative path after `cd`).
+- **Unknown, and so top** (sound by refusal):
+  - any command not in the table: interpreters (`python3 x.py`, `bash`, `node`), `xargs`, `sudo`, `git`, …;
+  - `$(…)`, backticks, process substitution, here-documents, subshells, brace groups;
+  - `find -exec`/`-delete`, `cp -t`/`mv -t`, `sed -f`, a sed script beyond `s///`, `d`, `p`, `q`, `=`, `awk -f`, an awk program that writes or runs commands, `curl -K`.
+- **Known imprecision, in the safe direction:** quoting is not tracked, so a quoted `>` or `*` reads as an operator or a glob. That can only add effects.
+- **`effects.jac`:**
+  - A `command:` now goes through `command_effects`; one it cannot read is unknown (None), with the reason as `why: "shell: …"`.
+  - In Python bodies, `subprocess.run/call/check_call/check_output/Popen` and `os.system` go through the new `_Infer.shell_call`:
+    - a literal argv (string literals and parameters) → `argv_effects`;
+    - a literal string with `shell=True`, or to `os.system` → `script_effects`;
+    - `cwd=` makes relative paths `*`;
+    - anything computed (`'sort ' + path`, an argv held in a variable), a non-literal `shell=`, or `executable=` stays `proc:exec`, as before.
+  - A non-Python body is unchanged (`proc:exec`).
+- **Docs:** the `src/contracts/agir-standard.md` effects paragraph now describes the shell reading.
+- **Benchmark (`experiments/effects/bench.py`):** new helper `shell_pair`, and probes `p15_shell_disjoint` and `p16_shell_same_file`.
+
+**How it was verified**
+
+| Check | Command | Result |
+|---|---|---|
+| Shell reader | `jac test src/compiler/mechanical/shell_effects.test.jac` (new) | 9 passed |
+| Inference | `jac test src/compiler/mechanical/effects.test.jac` | 23 passed (includes the shell annex) |
+| Analysis | `jac test src/compiler/mechanical/concurrency.test.jac` | 70 passed |
+| Lowering annex | `jac test src/compiler/mechanical/compiler.test.jac` | 161 passed |
+| Lowering regressions | `jac test src/lowering_fix_tests.jac` | 221 passed |
+| Core CI group | `jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac` | 4382 passed, 0 failed, 1 crashed (the known worker exit) |
+| AI CI group | `jac test src/compiler/ai/*.test.jac` | 3684 passed |
+| Lower + `jac check` | `drive.sh lower` over the examples, the cookbook and hipaa | 10/10 ok; stages unchanged (none of these IRs has a shell command) |
+
+- **Tests changed because the behaviour changed on purpose** (`effects.test.jac`):
+  - "a shell command or shell body runs a process" is now "a shell command is read for its files…". `pandoc in.md -o out.pdf` gives `fs:read(in.md)` and `fs:write(out.pdf)`.
+  - "subprocess and os.system run a process" now expects `subprocess.run(['ls'])` → `fs:read(.)`, and keeps `proc:exec` for computed or unreadable commands.
+  - While writing those tests I found that `ls`/`du` with no operand read the working directory, which the first version missed. Fixed: they read `.`.
+- **New analysis test:** two shell steps writing different files pack into one stage behind a runtime guard; writing one file keeps them sequential; `python3 job.py` stays top, with `why` starting with `shell:`.
+- **Shell probes, mock run with no model** (`bench.py --runs 5 --only p15_shell_disjoint,p16_shell_same_file`):
+
+  | Probe | seq | carries-only | effects |
+  |---|---|---|---|
+  | p15: `sleep; echo A > a.txt` ∥ `sleep; echo B > b.txt` | 5/5, 2.08 s | 5/5, 1.06 s | **5/5, 1.06 s**, guard → parallel |
+  | p16: `sleep; echo A > same.txt` ∥ `echo B > same.txt` | 5/5, 1.07 s | **0/5** | **5/5**, serialized |
+
+  Before this change, p15 in effects mode would have been serialized: both commands were `proc:exec`. The committed `results.md`/`.json` were restored afterwards; the full benchmark re-run is part of the deferred re-evaluation.
+
+**Still open**
+- The tracer (`trace_effects.py`) checks Python bodies only; the audit hook cannot see inside a child shell. The shell reader is checked by unit tests and the p15/p16 runs, not by a tracer.
+- None of the evaluated real skills (grep_summary, hipaa, writing-plans, contact_to_csv) uses a shell command, so this does not change their numbers.
+- Precision: unknown options of a modelled command are treated as flags, so a value-taking option's value may be read as an operand. That can only add effects.
+
+**Progress against the proposal:** step 1 is now **done for Python bodies, shell commands and built-in tools**. Still missing in step 1: idempotence.
+
+### 2026-12-07: Cost and time estimate for the final evaluation on Opus 5.5 via OpenRouter (Vinay, with Claude Code)
+
+**Analysis** (estimate only; no calls made)
+- **Price.** From https://openrouter.ai/anthropic/claude-opus-5.5 (fetched 2026-12-07): $4/M input and $20/M output for the Anthropic, Bedrock, Vertex, Azure and Claude-Platform-on-AWS providers. There are also $4.40/$22 rows (EU) and one Anthropic row at $8/$40 that the page does not explain. The page shows no cache prices, context length or throughput. The estimate assumes no prompt caching.
+- **Basis:** measured on Sonnet on 2026-11-30 (`eval_runs/calls.jsonl`).
+  - A raise2 compile of hipaa took 46 calls: 2.08M input and 213k output tokens, 1014 s of model time.
+  - A runtime task took 2–3 calls of about 1.5k input and 0.5–1.2k output tokens, 6–7 s each.
+- **Assumed scope:**
+  - Compile 3 paper skills with Opus: hipaa again, plus 2 more.
+  - 3 tasks for each of those, plus 2 tasks for each of the 3 repo IRs: 15 tasks.
+  - Record each task once.
+  - Live timing: 3 runs per task in seq and effects modes.
+  - Replays and the mock benchmark make no calls.
+- **Estimate:**
+  - about 140 compile calls (≈ $37; range $25–75 with retries);
+  - about 315 runtime calls (≈ $8; up to $30 if the new skills have more model steps);
+  - **total ≈ 450 calls, $45–100**;
+  - **wall time ≈ 3–4 h**, mostly unattended. Compiles take ≈ 1–1.5 h, or ≈ 30–40 min if the three run concurrently.
+
+**Open questions**
+- [ ] Which 2 more paper skills to compile (the 3H plan named data-privacy-expert and soc2-system-description)? Set an OpenRouter spending cap before starting.
+
 ## Files touched so far
 
 | Area | Files |
@@ -741,5 +841,6 @@ Works through the plan agreed on 2026-12-07. Nothing committed yet.
 | Evaluation | `project_docs/EVALUATION_PLAN.md`, `EVALUATION_PLAN_3H.md`, `experiments/effects/` |
 | Report (2026-11-30) | `project_docs/report/main.tex`, `references.bib`, `main.pdf` |
 | Declared-effect check, binding, isolation removal (2026-12-07) | `src/compiler/mechanical/concurrency.jac`, `concurrency.test.jac`, `compiler.jac`, `compiler.test.jac`, `src/contracts/agir-standard.md`, `agir-primitives.md`, `experiments/effects/bench.py` |
+| Shell effects (2026-12-07) | `src/compiler/mechanical/shell_effects.jac`, `shell_effects.test.jac`, `effects.jac`, `effects.test.jac`, `concurrency.test.jac`, `src/contracts/agir-standard.md`, `experiments/effects/bench.py` |
 | SPAWN probe (2026-12-07) | `experiments/effects/spawn_probe.py`, `spawn_probe_results.json`, `spawn_probe_results_n32.json` |
 | Evaluation run (2026-11-30) | `experiments/effects/census.jac`, `census_report.py`, `trace_effects.py`, `replay_runner.jac`, `replay_eval.py`, `call_summary.py`, `census.md`, `census_raw.jsonl`, `trace.md`, `trace.json`, `replay_results.md`, `replay_results.json`, `eval_runs/` |

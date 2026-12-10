@@ -157,6 +157,16 @@ def models(name, desc, k):
                        edges=chain(ids), tools="  {}\n" if False else "")
 
 
+def shell_pair(name, desc, cmd_a, cmd_b):
+    # two code steps whose tools are shell `command:`s (read by shell_effects.jac)
+    nodes = ("  - { id: step_a, type: COMPUTE, owner: code, reads: [task], writes: [] }\n"
+             "  - { id: step_b, type: COMPUTE, owner: code, reads: [task], writes: [] }\n")
+    tools = "".join(f"  {t}:\n    sig: \"() -> str\"\n    surface: COMPUTE\n    serves: [{sv}]\n    command: \"{c}\"\n"
+                    for t, sv, c in [("sh_a", "step_a", cmd_a), ("sh_b", "step_b", cmd_b)])
+    return HEAD.format(name=name, desc=desc, walker=name.title().replace("_", "") + "Agent",
+                       carries="", nodes=nodes, done_reads="task", edges=chain(["step_a", "step_b"]), tools=tools)
+
+
 PROBES = [
     # name, IR, what the effects mode must do
     ("p1_declared_lie", two_rmw("p1_declared_lie", "declares pure but rewrites one ledger", "COMPUTE", "COMPUTE", ["pure"]),
@@ -181,6 +191,12 @@ PROBES = [
      "serialized (carry WAR)"),
     ("p13_three_models", models("p13_three_models", "three independent model steps", 3),
      "parallel"),
+    ("p15_shell_disjoint", shell_pair("p15_shell_disjoint", "two shell commands write different files",
+                                      "sleep {DELAY} && echo A > {DATA}/a.txt", "sleep {DELAY} && echo B > {DATA}/b.txt"),
+     "parallel: the commands are read, a runtime guard compares the two files (was proc:exec, serialized)"),
+    ("p16_shell_same_file", shell_pair("p16_shell_same_file", "two shell commands overwrite one file",
+                                       "sleep {DELAY} && echo A > {DATA}/same.txt", "echo B > {DATA}/same.txt"),
+     "serialized: both commands write same.txt"),
 ]
 
 RUNNER = """import time;

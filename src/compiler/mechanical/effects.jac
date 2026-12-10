@@ -7,7 +7,8 @@ the tool's own code instead:
 
   infer_tool_effects(tool_meta) -> list[str] | None
 
-  * a `command:` (shell) runs a process            -> ["proc:exec"]
+  * a `command:` (shell) is READ by shell_effects.jac: the files and URLs each
+    known command touches; a command it cannot follow  -> None (unknown)
   * a body that is not Python (a shell body)       -> ["proc:exec"]
   * a Python body: an AST walk that maps the calls it can MODEL to effects in
     the AG-IR grammar (`fs:read(t)`, `fs:write(t)`, `net:read(t)`,
@@ -32,6 +33,13 @@ Deterministic, judgment-free: MECHANICAL half.
 import ast;
 import builtins;
 import textwrap;
+import from .shell_effects { command_effects, script_effects, argv_effects }
+
+# calls that run a command: read it (shell_effects.jac) when its text is static
+glob _SHELL_CALLS: list[str] = [
+    "subprocess.run", "subprocess.call", "subprocess.check_call",
+    "subprocess.check_output", "subprocess.Popen", "os.system"
+];
 
 # modules whose every function is pure for our purposes (no fs/net/env/proc)
 glob _PURE_MODS: list[str] = [
@@ -473,6 +481,38 @@ obj _Infer {
         # csv writer over a handle we already counted): local, no outside effect
     }
 
+    # subprocess.run([...]) / subprocess.run("…", shell=True) / os.system("…"):
+    # when the command is static (string literals and parameters), its effects
+    # are the command's own (shell_effects.jac); otherwise proc:exec, as before.
+    def shell_call(fq: str, c: any) {
+        shell = fq == "os.system";
+        cwd_known = True;
+        for k in c.keywords {
+            kn = str(k.arg or "");
+            if (kn == "shell") and isinstance(k.value, ast.Constant) and (k.value.value is True) { shell = True; }
+            elif (kn == "shell") and not (isinstance(k.value, ast.Constant)) { self.add("proc:exec"); return; }
+            if kn == "cwd" { cwd_known = False; }
+            if kn == "executable" { self.add("proc:exec"); return; }
+        }
+        a0 = self.arg(c, 0, "command" if fq == "os.system" else "args");
+        res: dict[str, any] = {"effects": None, "why": ""};
+        if isinstance(a0, ast.Constant) and isinstance(a0.value, str) {
+            res = script_effects(str(a0.value), cwd_known) if shell else argv_effects([str(a0.value)], cwd_known);
+        } elif (isinstance(a0, ast.List) or isinstance(a0, ast.Tuple)) and (not shell) {
+            words: list[str] = [];
+            for el in a0.elts {
+                if isinstance(el, ast.Constant) and isinstance(el.value, str) { words.append(str(el.value)); continue; }
+                pn = self.param_of(str(el.id)) if isinstance(el, ast.Name) else "";
+                if pn { words.append("__SIGILP_" + pn + "__"); continue; }
+                self.add("proc:exec");
+                return;
+            }
+            res = argv_effects(words, cwd_known);
+        }
+        if res.get("effects") is None { self.add("proc:exec"); return; }
+        for e in res["effects"] { self.add(str(e)); }
+    }
+
     def module_call(fq: str, c: any) {
         top = fq.split(".")[0];
         if top in _PURE_MODS { return; }
@@ -480,6 +520,7 @@ obj _Infer {
             self.open_effect(c, self.arg(c, 0, "file"), self.arg(c, 1, "mode"));
             return;
         }
+        if fq in _SHELL_CALLS { self.shell_call(fq, c); return; }
         for pre in _PROC_PREFIXES {
             if fq.startswith(pre) { self.add("proc:exec"); return; }
         }
@@ -544,7 +585,7 @@ def infer_effects_explained(tool_meta: dict[str, any]) -> dict[str, any] {
     tm = tool_meta if isinstance(tool_meta, dict) else {};
     cmd = str(tm.get("command") or "").strip();
     body = str(tm.get("body") or "");
-    if cmd { return {"effects": ["proc:exec"], "why": "shell command"}; }
+    if cmd { return command_effects(cmd, _sig_param_names(str(tm.get("sig") or ""))); }
     if not body.strip() { return {"effects": None, "why": "no code to read"}; }
     tree = _parse_body(body);
     if tree is None { return {"effects": ["proc:exec"], "why": "shell body"}; }

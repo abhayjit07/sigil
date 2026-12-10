@@ -35,8 +35,12 @@ Every node, regardless of family, has:
 argument the node passes for it), a carry name, or a literal. `carry:write(p)` marks an in-place
 mutation of a parameter. When a code tool declares nothing, the compiler **infers** effects from
 its body (`src/compiler/mechanical/effects.jac`: `open`/`pathlib`/`os`/`shutil` file calls,
-`subprocess`, `requests`/`urllib`, `os.environ`, parameter mutation); a shell `command:` is
-`proc:exec`. Code it cannot model (dynamic code, an unmodelled import, an unknown call) is
+`subprocess`, `requests`/`urllib`, `os.environ`, parameter mutation). A shell `command:`, and a
+static `subprocess`/`os.system` command in a body, is read too
+(`src/compiler/mechanical/shell_effects.jac`): pipes, `&&`/`;`, redirections, and a table of common
+commands with the operands each reads or writes (`cat`, `grep`, `sort -o`, `cp`, `rm`, `sed -i`,
+`curl`, `pandoc`, …); a command it cannot follow (an interpreter running a script, `$(…)`,
+`xargs`, an unknown program) is unknown. Code it cannot model (dynamic code, an unmodelled import, an unknown call) is
 **top** — `proc:exec`, conflicting with every other step — never `pure`. A declared effect is
 **checked** against the code: whatever the inference finds that the declaration misses is added
 (an advisory `G6_PAR (declared≠code)` note says so), and a builtin is checked against its audited
