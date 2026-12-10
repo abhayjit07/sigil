@@ -1636,6 +1636,12 @@ S11, the linear control, is the same in all 4 lowerings (1.00×). So the stage m
 
 **Still to do (Vinay):** `sudo pmset -a disablesleep 0`.
 
+### 2026-12-10: Report folder deleted (Vinay, with Claude Code)
+
+**Decision (Vinay):** delete the report, "Report folder only", because "I will regenerate" it. `FINAL_EVALUATION.md` and every evaluation artifact under `experiments/` are kept.
+
+**Progress.** `git rm -r project_docs/report` removed `main.tex` (40.6 KB), `main.pdf` (140 KB, 6 pages) and `references.bib` (1.7 KB). The last version of each, with today's rewritten evaluation, is in commit `78f635a` and earlier, and can be restored with `git checkout 78f635a -- project_docs/report`. Earlier entries that name these files describe the history and are left unchanged.
+
 ## Files touched so far
 
 | Area | Files |
@@ -1648,7 +1654,7 @@ S11, the linear control, is the same in all 4 lowerings (1.00×). So the stage m
 | Repo docs | `CLAUDE.md` (effect switches, benchmark command, annex test counts) |
 | Agent instructions | `CLAUDE.md`, `AGENTS.md` |
 | Evaluation | `project_docs/EVALUATION_PLAN.md`, `EVALUATION_PLAN_3H.md`, `experiments/effects/` |
-| Report (2026-11-30) | `project_docs/report/main.tex`, `references.bib`, `main.pdf` |
+| Report (2026-11-30; deleted 2026-12-10, to be regenerated) | `project_docs/report/main.tex`, `references.bib`, `main.pdf` |
 | Declared-effect check, binding, isolation removal (2026-12-07) | `src/compiler/mechanical/concurrency.jac`, `concurrency.test.jac`, `compiler.jac`, `compiler.test.jac`, `src/contracts/agir-standard.md`, `agir-primitives.md`, `experiments/effects/bench.py` |
 | Shell effects (2026-12-07) | `src/compiler/mechanical/shell_effects.jac`, `shell_effects.test.jac`, `effects.jac`, `effects.test.jac`, `concurrency.test.jac`, `src/contracts/agir-standard.md`, `experiments/effects/bench.py` |
 | SPAWN probe (2026-12-07) | `experiments/effects/spawn_probe.py`, `spawn_probe_results.json`, `spawn_probe_results_n32.json` |
