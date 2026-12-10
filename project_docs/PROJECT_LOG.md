@@ -1610,6 +1610,24 @@ S11, the linear control, is the same in all 4 lowerings (1.00×). So the stage m
 
 **Implementation.** `.gitignore` gains `experiments/final_eval/raw/`.
 
+### 2026-12-10: Final evaluation, everything committed into the repo (Vinay, with Claude Code)
+
+**Decision (Vinay):** "No don't leave anything. Put everything in the repo."
+
+**Progress.**
+- **`experiments/final_eval/raw/` is now committed,** no longer git-ignored. It holds `rec/` (51), `calls/` (181), `pipeline/` (13), `replay_progress.jsonl`, `README.md`, and the new `run_traces/` (69 last-run traces from every run folder).
+- **The generated fixtures are committed:** `skills/S05_audit_ledger/bundle/sales.csv` (3.6 MB) and `inventory.csv` (3.7 MB), and `skills/S08_shell_same_file/bundle/app.log` (11.8 MB) and `worker.log` (8.9 MB). The repo-wide `*.log` rule still ignores the `.log` files, so they and `calls/*.log` were added with `git add -f`.
+- **`.gitignore`** drops the 3 lines added for these paths today.
+- **Size:** about 36 MB added; the largest file is 11.8 MB, under GitHub's 100 MB limit.
+
+**What stays outside the repo, and why nothing is lost.**
+- **The run folders** (`fe_work/run/`, 346 MB) contain only files the repo already holds. Every file was checked by content hash (837 files); the 205 not matched were:
+  - the pre-fix `replay_runner.jac`, identical to `git show 8079269:experiments/effects/replay_runner.jac`;
+  - the 69 last-run traces, now in `raw/run_traces/`.
+- **The upstream worktree** (`scratchpad/upstream-wt`) is commit `c62f8b4` from history. Its two helper files are identical to `.claude/skills/run-sigil/lower.jac` and `experiments/final_eval/tools/census_upstream.jac` (`diff -q` is clean).
+
+**Privacy check.** No keys or email addresses in `raw/`: `grep` found no matches, and every call has `"apiKeySource":"none"`. The raw call outputs do contain the local Claude Code session preamble (home paths, installed plugins and hooks).
+
 ## Files touched so far
 
 | Area | Files |

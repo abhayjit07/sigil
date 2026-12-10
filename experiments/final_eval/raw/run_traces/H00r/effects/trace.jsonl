@@ -1,0 +1,8 @@
+{"node": "classify_request", "t": 1796934605.4431071}
+{"node": "identify_scope", "t": 1796934607.770027}
+{"node": "load_references", "t": 1796934607.771853}
+{"node": "draft_response", "t": 1796934607.773692}
+{"node": "emit_review", "t": 1796934634.3543282}
+{"ilp": "parallel", "detail": "1 guarded pair(s) distinct", "t": 1796934634.358869}
+{"node": "emit_technical_assessment", "t": 1796934634.3660438}
+{"node": "done", "t": 1796934634.3685892}

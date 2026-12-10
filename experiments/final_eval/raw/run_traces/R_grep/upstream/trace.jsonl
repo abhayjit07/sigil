@@ -1,0 +1,6 @@
+{"node": "extract_path", "t": 1796932950.2694201}
+{"node": "extract_pattern", "t": 1796932951.37027}
+{"node": "search_matches", "t": 1796932952.7444139}
+{"node": "summarize", "t": 1796932952.748605}
+{"node": "save_summary", "t": 1796932955.170038}
+{"node": "done", "t": 1796932955.17835}

@@ -1,0 +1,9 @@
+{"node": "read_settings", "t": 1796931137.787149}
+{"node": "convert_settings", "t": 1796931137.7923641}
+{"node": "write_settings", "t": 1796931137.7937589}
+{"ilp": "parallel", "detail": "1 guarded pair(s) distinct", "t": 1796931137.794017}
+{"node": "read_changelog_md", "t": 1796931137.795836}
+{"node": "count_lines", "t": 1796931137.7964969}
+{"node": "write_stats", "t": 1796931137.797261}
+{"node": "report", "t": 1796931137.798082}
+{"node": "done", "t": 1796931137.798839}

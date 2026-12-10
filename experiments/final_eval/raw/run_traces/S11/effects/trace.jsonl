@@ -1,0 +1,7 @@
+{"node": "read_ticket", "t": 1796940995.359081}
+{"node": "extract_ticket", "t": 1796940995.364049}
+{"node": "classify_severity", "t": 1796940996.891378}
+{"node": "lookup_response_time", "t": 1796940997.972149}
+{"node": "draft_reply", "t": 1796940997.975383}
+{"node": "save_reply", "t": 1796940999.902892}
+{"node": "done", "t": 1796940999.910989}

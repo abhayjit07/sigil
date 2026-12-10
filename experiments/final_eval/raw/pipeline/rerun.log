@@ -1,0 +1,100 @@
+ERROR:root:code for hash blake2b was not found.
+Traceback (most recent call last):
+  File "/Users/srisatyavinay/.pyenv/versions/3.13.5/lib/python3.13/hashlib.py", line 247, in <module>
+    globals()[__func_name] = __get_hash(__func_name)
+                             ~~~~~~~~~~^^^^^^^^^^^^^
+  File "/Users/srisatyavinay/.pyenv/versions/3.13.5/lib/python3.13/hashlib.py", line 129, in __get_openssl_constructor
+    return __get_builtin_constructor(name)
+  File "/Users/srisatyavinay/.pyenv/versions/3.13.5/lib/python3.13/hashlib.py", line 123, in __get_builtin_constructor
+    raise ValueError('unsupported hash type ' + name)
+ValueError: unsupported hash type blake2b
+ERROR:root:code for hash blake2s was not found.
+Traceback (most recent call last):
+  File "/Users/srisatyavinay/.pyenv/versions/3.13.5/lib/python3.13/hashlib.py", line 247, in <module>
+    globals()[__func_name] = __get_hash(__func_name)
+                             ~~~~~~~~~~^^^^^^^^^^^^^
+  File "/Users/srisatyavinay/.pyenv/versions/3.13.5/lib/python3.13/hashlib.py", line 129, in __get_openssl_constructor
+    return __get_builtin_constructor(name)
+  File "/Users/srisatyavinay/.pyenv/versions/3.13.5/lib/python3.13/hashlib.py", line 123, in __get_builtin_constructor
+    raise ValueError('unsupported hash type ' + name)
+ValueError: unsupported hash type blake2s
+{"id": "S11", "task": 0, "config": "upstream", "run": 0, "t": 5.334, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 0, "config": "upstream", "run": 1, "t": 5.331, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 0, "config": "upstream", "run": 2, "t": 5.328, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 0, "config": "upstream", "run": 3, "t": 5.327, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 0, "config": "upstream", "run": 4, "t": 5.318, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 0, "config": "seq", "run": 0, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "seq", "run": 1, "t": 1.933, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "seq", "run": 2, "t": 1.936, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "seq", "run": 3, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "seq", "run": 4, "t": 1.934, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "carries", "run": 0, "t": 1.936, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "carries", "run": 1, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "carries", "run": 2, "t": 1.934, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "carries", "run": 3, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "carries", "run": 4, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "effects", "run": 0, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "effects", "run": 1, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "effects", "run": 2, "t": 1.936, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "effects", "run": 3, "t": 1.935, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 0, "config": "effects", "run": 4, "t": 1.936, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "upstream", "run": 0, "t": 4.571, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 1, "config": "upstream", "run": 1, "t": 4.577, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 1, "config": "upstream", "run": 2, "t": 4.584, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 1, "config": "upstream", "run": 3, "t": 4.582, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 1, "config": "upstream", "run": 4, "t": 4.57, "calls": 3, "misses": 0, "error": ""}
+{"id": "S11", "task": 1, "config": "seq", "run": 0, "t": 1.545, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "seq", "run": 1, "t": 1.55, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "seq", "run": 2, "t": 1.546, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "seq", "run": 3, "t": 1.545, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "seq", "run": 4, "t": 1.545, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "carries", "run": 0, "t": 1.545, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "carries", "run": 1, "t": 1.546, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "carries", "run": 2, "t": 1.546, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "carries", "run": 3, "t": 1.546, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "carries", "run": 4, "t": 1.546, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "effects", "run": 0, "t": 1.541, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "effects", "run": 1, "t": 1.545, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "effects", "run": 2, "t": 1.546, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "effects", "run": 3, "t": 1.546, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S11", "task": 1, "config": "effects", "run": 4, "t": 1.542, "calls": 1, "misses": 0, "error": "ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'"}
+{"id": "S02", "task": 0, "config": "upstream", "run": 0, "t": 8.394, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "upstream", "run": 1, "t": 8.387, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "upstream", "run": 2, "t": 8.401, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "upstream", "run": 3, "t": 8.39, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "upstream", "run": 4, "t": 8.39, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "seq", "run": 0, "t": 8.381, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "seq", "run": 1, "t": 8.388, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "seq", "run": 2, "t": 8.388, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "seq", "run": 3, "t": 8.391, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "seq", "run": 4, "t": 8.386, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "carries", "run": 0, "t": 4.381, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "carries", "run": 1, "t": 4.386, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "carries", "run": 2, "t": 4.381, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "carries", "run": 3, "t": 4.375, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "carries", "run": 4, "t": 4.384, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "effects", "run": 0, "t": 4.384, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "effects", "run": 1, "t": 4.384, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "effects", "run": 2, "t": 4.388, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "effects", "run": 3, "t": 4.385, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 0, "config": "effects", "run": 4, "t": 4.38, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "upstream", "run": 0, "t": 8.05, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "upstream", "run": 1, "t": 8.053, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "upstream", "run": 2, "t": 8.048, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "upstream", "run": 3, "t": 8.059, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "upstream", "run": 4, "t": 8.041, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "seq", "run": 0, "t": 8.05, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "seq", "run": 1, "t": 8.045, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "seq", "run": 2, "t": 8.052, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "seq", "run": 3, "t": 8.06, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "seq", "run": 4, "t": 8.056, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "carries", "run": 0, "t": 4.375, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "carries", "run": 1, "t": 4.38, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "carries", "run": 2, "t": 4.379, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "carries", "run": 3, "t": 4.38, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "carries", "run": 4, "t": 4.386, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "effects", "run": 0, "t": 4.379, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "effects", "run": 1, "t": 4.379, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "effects", "run": 2, "t": 4.375, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "effects", "run": 3, "t": 4.382, "calls": 4, "misses": 0, "error": ""}
+{"id": "S02", "task": 1, "config": "effects", "run": 4, "t": 4.382, "calls": 4, "misses": 0, "error": ""}
