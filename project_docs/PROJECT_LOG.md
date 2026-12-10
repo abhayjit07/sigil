@@ -1628,6 +1628,14 @@ S11, the linear control, is the same in all 4 lowerings (1.00×). So the stage m
 
 **Privacy check.** No keys or email addresses in `raw/`: `grep` found no matches, and every call has `"apiKeySource":"none"`. The raw call outputs do contain the local Claude Code session preamble (home paths, installed plugins and hooks).
 
+### 2026-12-10: Final evaluation pushed (Vinay, with Claude Code)
+
+**Decision (Vinay):** "Yes", to pushing. He had been told that the raw call outputs include the local Claude Code session preamble (paths, plugins, hooks; no keys).
+
+**Progress.** `git push origin feature/effect-extension`: `6bc91eb..3032807`, 6 commits (`8079269`, `022870d`, `e4b97d3`, `9c7a1d7`, `e098cde`, `3032807`). The branch is in sync with `origin/feature/effect-extension` (https://github.com/abhayjit07/sigil). This entry is committed and pushed separately.
+
+**Still to do (Vinay):** `sudo pmset -a disablesleep 0`.
+
 ## Files touched so far
 
 | Area | Files |
