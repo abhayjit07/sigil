@@ -1260,9 +1260,10 @@ def _ilp_distinct(pairs):
         return False
 
 def _ilp_order(fns):
-    # SIGIL_ILP_SHUFFLE=1 launches (or, on the sequential path, runs) a stage's
-    # steps in a random order: the order-independence check of the effects
-    # benchmark (experiments/effects). Default: authored order.
+    # SIGIL_ILP_SHUFFLE=1 launches a parallel stage's steps in a random order:
+    # the order-independence check of the effects benchmark (experiments/).
+    # Default: authored order. The guard's sequential path never comes here:
+    # aliased targets conflict, so it always runs in the authored order.
     import os, random
     fns = list(fns)
     if os.environ.get("SIGIL_ILP_SHUFFLE", "") in ("1", "true", "yes"):

@@ -3091,7 +3091,12 @@ def _emit_walker(ir: any, _dry: bool = False) -> list[any] {
             _hl.append(f"        if _ilp_distinct([{', '.join(_gx)}]) {{");
             for pl in _par { _hl.append("            " + pl); }
             _hl.append("        } else {");
-            _hl.append("            for _k in _ilp_order([" + _idx + "]) {");
+            # The guard found the targets alias: the steps CONFLICT, so the
+            # authored order is the only correct one. Never shuffle this path:
+            # under SIGIL_ILP_SHUFFLE it used to run e.g. two writes of one file
+            # in random order, so the benchmark scored a correct serialization
+            # as wrong (final evaluation, 2026-12-10: path-alias skill).
+            _hl.append("            for _k in [" + _idx + "] {");
             for sl in _seqrun { _hl.append("                " + sl); }
             _hl.append("            }");
             _hl.append("        }");

@@ -1910,6 +1910,10 @@ tools:
     # … and the runtime alias guard compares exactly those destinations: both
     # resolve through _outname, so a task naming one file serializes the stage
     assert "_ilp_distinct([[\"fs\", _outname(self.task, \"res_a.out\"), _outname(self.task, \"res_b.out\")]])" in src1, src1;
+    # aliased targets CONFLICT: the guard's sequential path keeps the authored
+    # order even under SIGIL_ILP_SHUFFLE (only the parallel launch is shuffled)
+    assert "for _k in [0, 1] {" in src1, src1;
+    assert src1.count("_ilp_order([") == 1, src1;
     assert _jac_check_ok(src1, "test_disjoint");
 
     # Both steps read `path_a`, but the lowering never passes it as the path: the
