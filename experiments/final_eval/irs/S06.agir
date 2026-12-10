@@ -1,0 +1,168 @@
+---
+name: meeting-minutes
+description: Turn raw meeting notes into minutes with a Decisions section and an Action items section. Use when the user asks for minutes from meeting notes.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge:
+  decisions_format:
+    resident_on: [write_decisions]
+    traces_to: [R3]
+    template: |
+      The Decisions section is a `## Decisions` heading, followed by one bullet
+      per decision that was taken:
+
+      ## Decisions
+      - <decision>
+      - <decision>
+  action_items_format:
+    resident_on: [write_action_items]
+    traces_to: [R5]
+    template: |
+      The Action items section is a `## Action items` heading, followed by one
+      bullet per action item, each with its owner and due date:
+
+      ## Action items
+      - <action item> (owner: <owner>, due: <due date>)
+      - <action item> (owner: <owner>, due: <due date>)
+
+tools:
+  find_notes_filename:
+    sig: "(task) -> str"
+    surface: OBSERVE
+    traces_to: [R2]
+    effects: [pure]
+    doc: "Return the meeting notes filename named in the request (the first filename that is not minutes.md); default to 'notes.txt' if none is named."
+    body: |
+      def find_notes_filename(task: str) -> str:
+          import re
+          for m in re.finditer(r'[A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+', task or ""):
+              name = m.group(0).strip(".,;:'\"`()")
+              if not name or "." not in name:
+                  continue
+              if name.split("/")[-1].lower() == "minutes.md":
+                  continue
+              return name
+          return "notes.txt"
+  minutes_filename:
+    sig: "(task) -> str"
+    traces_to: [R1]
+    effects: [pure]
+    doc: "The minutes file is always minutes.md."
+    body: |
+      def minutes_filename(task: str) -> str:
+          return "minutes.md"
+  read_file:
+    surface: OBSERVE
+    serves: [read_notes]
+    traces_to: [R2]
+  append_section:
+    sig: "(content, path) -> str"
+    surface: ACT·artifact
+    serves: [append_decisions, append_action_items]
+    traces_to: [R1, R4, R6]
+    effects: ["fs:read(path)", "fs:write(path)"]
+    doc: "Append one minutes section to the minutes file, creating it if needed and separating it from any earlier section by a blank line. Never overwrites earlier content. Returns the path."
+    body: |
+      def append_section(content: str, path: str) -> str:
+          import os
+          d = os.path.dirname(path)
+          if d:
+              os.makedirs(d, exist_ok=True)
+          section = (content or "").strip() + "\n"
+          prefix = ""
+          if os.path.exists(path) and os.path.getsize(path) > 0:
+              with open(path, "r", encoding="utf-8") as f:
+                  existing = f.read()
+              if not existing.endswith("\n\n"):
+                  prefix = "\n" if existing.endswith("\n") else "\n\n"
+          with open(path, "a", encoding="utf-8") as f:
+              f.write(prefix + section)
+          return path
+
+walker:
+  name: MeetingMinutes
+  carries:
+    task:              { type: str, role: input }
+    notes_path:        { type: str, produced_by: locate_notes }
+    minutes_path:      { type: str, produced_by: locate_minutes }
+    notes_text:        { type: str, produced_by: read_notes }
+    decisions_md:      { type: str, produced_by: write_decisions }
+    decisions_file:    { type: str, produced_by: append_decisions }
+    action_items_md:   { type: str, produced_by: write_action_items }
+    action_items_file: { type: str, produced_by: append_action_items }
+
+nodes:
+  - id: locate_notes
+    type: COMPUTE
+    op: find_notes_filename
+    tool: find_notes_filename
+    reads: [task]
+    writes: [notes_path]
+    traces_to: [R2]
+    doc: "Find the meeting notes filename named in the request."
+  - id: locate_minutes
+    type: COMPUTE
+    op: minutes_filename
+    tool: minutes_filename
+    reads: [task]
+    writes: [minutes_path]
+    traces_to: [R1]
+    doc: "The minutes file is minutes.md."
+  - id: read_notes
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: [notes_path]
+    writes: [notes_text]
+    traces_to: [R2]
+    effects: ["fs:read(notes_path)"]
+    doc: "Read the meeting notes file named in the request."
+  - id: write_decisions
+    type: GENERATE
+    reads: [notes_text]
+    writes: [decisions_md]
+    traces_to: [R3]
+    doc: "Write the Decisions section of the minutes from the meeting notes: a '## Decisions' heading, followed by one bullet per decision that was taken in the meeting. Include only decisions actually taken, not proposals or action items. Output only the section markdown."
+  - id: append_decisions
+    type: ACT
+    op: append_section
+    tool: append_section
+    reads: [decisions_md, minutes_path]
+    writes: [decisions_file]
+    traces_to: [R1, R4]
+    effects: ["fs:write(minutes_path)"]
+    doc: "Append the Decisions section to minutes.md as soon as it is written."
+  - id: write_action_items
+    type: GENERATE
+    reads: [notes_text]
+    writes: [action_items_md]
+    traces_to: [R5]
+    doc: "Write the Action items section of the minutes from the meeting notes: a '## Action items' heading, followed by one bullet per action item, each with its owner and due date. Output only the section markdown."
+  - id: append_action_items
+    type: ACT
+    op: append_section
+    tool: append_section
+    reads: [action_items_md, minutes_path]
+    writes: [action_items_file]
+    traces_to: [R1, R6, R7]
+    effects: ["fs:write(minutes_path)"]
+    doc: "Append the Action items section to minutes.md as soon as it is written, after the Decisions section (Decisions must come before Action items)."
+  - id: done
+    type: RETURN
+    traces_to: [R1]
+
+edges:
+  - {from: locate_notes,        to: locate_minutes,      modality: mandatory}
+  - {from: locate_minutes,      to: read_notes,          modality: mandatory}
+  - {from: read_notes,          to: write_decisions,     modality: mandatory}
+  - {from: write_decisions,     to: append_decisions,    modality: mandatory}
+  - {from: append_decisions,    to: write_action_items,  modality: mandatory}
+  - {from: write_action_items,  to: append_action_items, modality: mandatory}
+  - {from: append_action_items, to: done,                modality: mandatory}
+
+constraints:
+  - {id: decisions_before_action_items, kind: require_before, before: append_decisions, after: append_action_items, traces_to: [R7]}

@@ -1,0 +1,10 @@
+id: S02
+group: parallel-friendly
+pattern: three independent EXTRACTs from one input, then GENERATE and write
+independent_pairs: [[2, 3], [2, 4], [3, 4]]
+true_conflicts: []
+expected:
+  upstream: sequential, correct
+  carries: 3-wide model stage, correct, speedup
+  effects: same as carries
+hazard: none

@@ -1,0 +1,11 @@
+id: S06
+group: hidden-conflict
+pattern: two independent model sections, each appended to one minutes.md
+independent_pairs: [[2, 4]]                 # the two model calls
+true_conflicts: [[3, 5]]                    # both append to minutes.md; order is prescribed
+shared_resource: minutes.md
+expected:
+  upstream: sequential, correct (Decisions before Action items)
+  carries: model steps in parallel; appends in parallel -> RACES (section order flips under shuffle)
+  effects: model steps in parallel (speedup kept); appends serialized in authored order, correct
+hazard: append order on a shared file

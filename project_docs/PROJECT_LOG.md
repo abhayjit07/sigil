@@ -725,7 +725,8 @@ Works through the plan agreed on 2026-12-07. Nothing committed yet.
 - **The API** gives raw prompts, per-call token usage and real concurrency, like the paper's setup.
 
 **Open questions**
-- [ ] Run the final evaluation through the Anthropic API (recommended), or through Claude Code? Which model for compiling, and which for running?
+- [x] Run the final evaluation through the Anthropic API (recommended), or through Claude Code? Which model for compiling, and which for running?
+  **Answer (Vinay, 2026-12-10):** the Claude Code subscription. claude-cc/sonnet records and runs; Claude Code subagents author the AG-IR in place of Sigil's front end (the GSI's suggestion). See the 2026-12-10 entries.
 
 ### 2026-12-07: Shell commands are read for their effects (proposal step 1) (Vinay, with Claude Code)
 
@@ -825,7 +826,761 @@ Works through the plan agreed on 2026-12-07. Nothing committed yet.
   - **wall time ≈ 3–4 h**, mostly unattended. Compiles take ≈ 1–1.5 h, or ≈ 30–40 min if the three run concurrently.
 
 **Open questions**
-- [ ] Which 2 more paper skills to compile (the 3H plan named data-privacy-expert and soc2-system-description)? Set an OpenRouter spending cap before starting.
+- [x] Which 2 more paper skills to compile (the 3H plan named data-privacy-expert and soc2-system-description)? Set an OpenRouter spending cap before starting.
+  **Answer (Vinay, 2026-12-10):** none. The old plans were dropped ("They are totally old"). The final evaluation uses 11 pre-registered synthetic skills plus hipaa, all authored by Claude Code, with no OpenRouter compile.
+
+### 2026-12-10: Final evaluation, phases 0–1: plan, baseline, upstream worktree, synthetic skills (Vinay, with Claude Code)
+
+**Decisions** (Vinay, 2026-12-10)
+- The final evaluation follows the GSI's suggestion. Agents (Claude Code subagents) write the AG-IR from SKILL.md files. Sigil only lowers and runs the IR, so no raise2 compiles are run. Synthetic skills are allowed. The old `EVALUATION_PLAN*.md` files are superseded and are not used.
+- **"Without our solution" means upstream Sigil at `c62f8b4`**, the commit before Abhay's `10e275a`. Four configurations:
+  - `upstream` (sequential);
+  - `carries` (`SIGIL_EFFECTS=0`, naive parallelization);
+  - `effects` (ours);
+  - `seq` (ours with `SIGIL_ILP=0`; a sanity check).
+- **Runs:**
+  - Record one `upstream` run per task with `claude-cc/sonnet`.
+  - Replay 5 shuffled runs per task per configuration, and 20 for the code-only hazard tasks.
+  - A minimal live subset: S1 and hipaa, `upstream` vs `effects`, 2 runs each.
+- A Claude Code author also writes hipaa, for a same-skill comparison with the logged raise2 compile.
+- All new artifacts go in `experiments/final_eval/`; `experiments/effects/` is left as it was.
+
+**Progress**
+- **Commit `8079269`:** the shell-effects work from 2026-12-07, which was uncommitted, so that every result names one commit.
+- **Upstream worktree** at `c62f8b4`, in the session scratchpad (`upstream-wt`):
+  - It pins the same jac 0.37.25. Its `.jac/venv` is symlinked to ours, because the dependencies are the same.
+  - Upstream has no run-sigil driver, so `.claude/skills/run-sigil/lower.jac` is copied to its root as `_driver_lower.jac`.
+  - `grep_summary.agir` lowers with upstream: 2062 lines, `check: ok`, 15 s.
+- **Upstream and our `SIGIL_ILP=0` lowering produce the same walker code.** `diff` shows 83 changed lines, all of them in the injected runtime helpers (the thread-local no-think, the `_ilp_*` helpers). So prompts are identical, and one `upstream` recording can be replayed in all four configurations.
+
+**Implementation**
+- **Evaluation fix: the guard's sequential path no longer shuffles** (`src/compiler/mechanical/compiler.jac`, the stage head in `_emit_walker`).
+  - What was wrong: under `SIGIL_ILP_SHUFFLE=1`, the alias guard's fallback path ran `for _k in _ilp_order([...])`, which shuffled it too. That path runs only when the targets alias, which means the steps conflict, so only the authored order is correct.
+  - Effect on the old results: the benchmark would have scored a correct serialization of two writes to one file as wrong. p5 escaped this only because its ledger keys are order-independent.
+  - Production is unaffected: the switch is off by default.
+  - The fallback now emits `for _k in [0, 1, …]`. The comment on `_ilp_order` in `assets/osp_runtime.py.txt` was updated to match.
+  - Test: `compiler.test.jac` (the disjoint-writes ILP test) asserts `for _k in [0, 1] {` and exactly one `_ilp_order([`.
+  - `jac test src/compiler/mechanical/compiler.test.jac`: 161 passed.
+- **Synthetic skills** (`experiments/final_eval/skills/<id>/`): each holds `SKILL.md`, `oracle.yaml`, `tasks.json` and `bundle/` (fixtures copied into each run's folder).
+  - **Oracles were written before any authoring.** Steps are named by SKILL.md step number.
+  - **The skills:**
+    - S01 multi-angle-review: 3 independent model reviews, then a merge.
+    - S02 release-notes: 3 EXTRACTs.
+    - S03 multi-format-export: 3 disjoint file writes.
+    - S04 repo-health-snapshot: read-only shell.
+    - S05 dataset-audit-log: 4 steps read-modify-write `audit.json`.
+    - S06 meeting-minutes: 2 model sections appended to one file.
+    - S07 article-digest: output files from the task; distinct, the same, and the same by realpath (`out/digest.md` vs `./out/digest.md`).
+    - S08 log-triage: 3 shell redirections to `triage.txt`.
+    - S09 config-bundle: PyYAML, which the inference cannot model.
+    - S10 status-report-publisher: a prescribed order with no data dependence.
+    - S11 ticket-reply: a strict chain (control).
+    - H00 hipaa.
+  - **Change from the plan:** S06 became report-sections, the append-order race, instead of settings-merge, which repeated S05's lost update.
+  - **Large fixtures** (S05 CSVs of 3.6–3.7 MB, S08 logs of 8.9–11.8 MB) are made by `skills/make_fixtures.py` (seeded) and are gitignored.
+- **The hipaa SKILL.md was fetched again.** The 2026-11-30 copy lived in a scratchpad that has since been cleared.
+  - Source: `sushegaad/claude-skills-governance-risk-and-compliance`, file `HIPAA - Claude Skill/hipaa-compliance.skill` (a zip) at commit `a8f59cd18d` (2026-11-15).
+  - It is the version current at the 2026-11-30 compile: 9,023 bytes, against the logged "9 KB". The newer `8584f6d3b5` (2026-12-06) is 11,524 bytes.
+  - It contains only Markdown: SKILL.md plus 4 reference files, which went into `bundle/references/`.
+
+**How it was verified**
+
+| Suite | Result | Time |
+|---|---|---|
+| `jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac` | 4382 passed, 1 crashed (the known `lowering_fix_tests` worker exit) | 42.8 s |
+| `jac test src/compiler/ai/*.test.jac` | 3684 passed | 44.2 s |
+| `jac test src/lowering_fix_tests.jac` alone | 221 passed | 7.9 s |
+
+These are the same counts as the 2026-12-07 shell-effects entry, taken on `8079269` before the shuffle fix.
+
+**Next steps**
+- Phase 2: `validate_ir.jac`, `run_eval.py` (with `upstream`) and `make_tables.py`.
+- Phase 3: blind authoring of 12 IRs.
+
+**Open questions**
+- [ ] Vinay to review the pre-registered oracles (`experiments/final_eval/skills/*/oracle.yaml`). Work goes on in the meantime.
+
+### 2026-12-10: Final evaluation, phases 2–4: tooling, blind authoring of 12 IRs, lowering in 4 configurations, static results (Vinay, with Claude Code)
+
+**Implementation** (all new, in `experiments/final_eval/`)
+- **`validate_ir.jac`:** the part of Sigil's compile pathway that needs no model, in `lift.jac`'s order.
+  - Steps: `load_agir`, then `transpile_ir`, then `jac check`, then the residual gates (`gate_type_unification`, `gate_input_provenance`, `gate_constraints`, `gate_env_binding`, and `gate_concurrency` *issues*). It prints VALID or INVALID.
+  - It deliberately hides G6_PAR opportunities and DLP candidates. Sigil keeps those in an advisory report, not in its repair findings, and the authors must stay blind to the concurrency analysis.
+  - 36 s from cold. Three concurrent runs all came back VALID, with no cache clash.
+- **`author_prompt.md` + `authoring/briefs/<ID>.md`:** the blind brief.
+  - It carries the `author_agir_direct` instruction from `src/compiler/ai/author_direct.jac` verbatim, the guide `docs/reference/writing-ag-ir.md`, the goldens `word_frequency.agir` and `contact_to_csv.agir`, the SKILL.md, and one example request (task 0).
+  - It allows at most 3 validator runs, lists the only files the author may read, and names the single file the author may write.
+  - There is no spec loop, so authors number the rules (R1…) themselves for `traces_to`.
+  - The only mention of effects or concurrency is Sigil's own instruction text.
+- **`run_eval.py`:** `setup | record | replay | live | suite`. It reuses `experiments/effects/replay_eval.py`'s `snapshot` and `restore` and `replay_runner.jac`.
+  - **Configurations:** `upstream` (lowered in the worktree with its own `_driver_lower.jac`), `seq`, `carries`, `effects`.
+  - **Work folder:** the scratchpad's `fe_work`, with the venv symlinked.
+  - **Runs per entry:** 5 by default; 20 for S05, S08 and M1; 10 for S06 and S07. That last count is a deviation from the plan's 20, to bound the replay time of the model calls.
+  - **Recording:** goes through `tools/claude-count.sh` (cap 15 calls per run; saves each call's stream-json for token counts).
+  - It also records each changed file's `mtime_ns`, for ordering checks.
+- **`tools/census.jac`:** our analysis exactly as the lowering calls it: the same prelude as `_transpile` (`_alias_when_guards`, `_normalize_builtins`, `_widen_repair_reads`), then `extract_concurrency(ir, _lowering_bindings(ir))`, with effects and with `SIGIL_EFFECTS=0`.
+  - The first version skipped the prelude. For the raise2 hipaa IR it then disagreed with the lowering, because without `_normalize_builtins` a bodiless `write_file` stub keeps the ACT default `fs:write(*)`. Fixed.
+  - After the fix, its stages match the `# Effect-safe ILP stage [...]` comments of every lowered module: **0 mismatches** over 17 IRs × 2 parallel configurations.
+- **`tools/census_upstream.jac`:** upstream's own `extract_concurrency` advisories, run in the worktree.
+- **`tools/bench_final.py`:** wraps `experiments/effects/bench.py` with an `upstream` mode, writing to `results/bench/`. `bench.py` itself is not edited.
+- **`tools/record_author.py`:** records each author's metrics and the frozen IR's sha256.
+- **`make_tables.py`:** builds the results tables from the raw rows. **`results/oracle_map.json`:** the pre-registered oracle mapped onto the authored node ids.
+- **`irs/M1.agir`:** the labelled mutation. It is S05 with the four ledger tools declaring `pure`.
+- **`irs_stripped/`:** every IR with each `effects: [...]` line removed (69 lines in total), for the inference-only ablation.
+
+**Progress: blind authoring (phase 3).** Twelve Claude Code subagents (general-purpose, Opus 5.5), 3–5 running at a time. Details in `results/authoring.md` and `authoring/*.json`.
+- **All 12 IRs are VALID with 0 findings.** 7 were clean on the first validator run. The other 5 needed a second run, all for G6_ENV findings about unguarded `open()` calls or invented default filenames: S03, S07, S09, S10 and H00.
+- **Cost per IR:** 60,030–78,755 subagent tokens (median ≈ 62k), 45.8–149.0 s, 4–9 tool calls. The comparison is the logged raise2 compile of the same hipaa skill: 46 calls, 2.08M input + 213k output tokens, 1014 s of model time. The hipaa author here took 78,755 tokens and 149 s.
+- **Every author declared effects,** which Sigil's direct prompt allows. Authors also added `require_before`/`forbid_flow` constraints of their own accord.
+
+**Analysis: lowering (phase 2–3 check).** **68 of 68** modules (17 IRs × 4 configurations) pass `jac check` (`runs/setup.jsonl`; the generated modules are in `lowered/`).
+
+**Analysis: static results (phase 4, `results/static.md`).**
+1. **Upstream recommends the races.** Upstream's G6_PAR advisories and our carries-only lowering put **21 of 26 true-conflict step pairs** in one stage:
+   - S05: the 4 audit steps plus `report_keys`, all on `audit.json`;
+   - M1: the same pairs;
+   - S07: the two appends, which hit one file in tasks 1 and 2.
+
+   Upstream does add a manual caution ("≥2 ACT nodes — verify write isolation") to the S05 and S07 stages. It adds the same caution to hipaa's *disjoint* `emit_review ∥ emit_technical_assessment`, so it cannot tell a real conflict from a safe pair.
+2. **Effects mode puts 0 of 26 true-conflict pairs together.** It keeps 22 of the 25 independent pairs that carries-only parallelizes. The 3 it loses are S03's three disjoint export writes (see 4).
+3. **Inference alone is enough here.** With every declared effect stripped, effects-mode stages are identical on all 13 authored IRs. This includes M1, whose false `pure` declarations are overridden by the code's inferred `fs:read`/`fs:write(audit_path)` (`G6_PAR (declared≠code)` notes).
+4. **Precision losses**, in the safe direction:
+   - **S03:** each writer calls `os.makedirs('export', exist_ok=True)`, which inference reads as `fs:write(export)`, plus `fs:write(*)` for a path it cannot resolve. So three disjoint writes are serialized.
+   - **S07:** the append target is inferred as `*`, so the pair is serialized statically. The runtime alias guard is never used, even in task 0, where the files differ.
+
+   Both cost only milliseconds.
+5. **4 of the pre-registered hazards were not realized:**
+   - S08: the author threaded a status carry from each shell step to the next.
+   - S10: the announcement step reads the save step's output.
+   - S06: see 6.
+   - S09: the PyYAML step declares `pure`, which is trusted with an `unverified` note, and the chain order never puts it next to an independent step.
+
+   So the S10 "ordering violation" risk (`constraints:` are not edges) did not arise with these authors.
+6. **Packing limitation, newly visible on S06.** `_pack_stages` groups only *contiguous* steps in authored order. In `write_decisions, append_decisions, write_action_items, append_action_items`, the two model calls never share a stage, and neither do the two appends, in either mode. The race cannot happen, but the model-call parallelism is lost.
+7. **Analysis cost:** 0.48–3.41 ms per IR. Lowering: 7–25 ms (in-process `transpile_ir`).
+
+**Progress: recording (phase 5)** has started: `run_eval.py record`, `upstream`, claude-cc/sonnet, one call at a time. The hipaa Claude Code IR took 53.8 s and 60.3 s per task, with 5 calls each.
+
+**Open questions**
+- [ ] Should `_pack_stages` pack non-contiguous independent steps (list scheduling over the chain's dependence graph), so S06's two model calls overlap? That would be a change to step 3. The evaluation reports the current behaviour.
+
+### 2026-12-10: Final evaluation, tracer check on the 83 Python tool bodies (Vinay, with Claude Code)
+
+**Progress.** Ran the dynamic tracer on every Python-body tool of the final-evaluation IRs (the 13 authored IRs plus H00r and the old real IRs): `python3 -W ignore experiments/effects/trace_effects.py experiments/final_eval/results/tools.jsonl experiments/final_eval/results/trace.md`.
+
+**Analysis**, most severe first.
+1. **No soundness misses: 0 of 83 tools.** The first run reported 2 "unsound" rows, `record_sha256` in S05 and M1, each with an observed read of `<unknown>`. That is a tracer artifact, not a missed effect. On this pyenv Python 3.13.5, `import hashlib` fails to load blake2 and logs a traceback, and formatting the traceback (traceback/linecache) raises an `open` audit event for the pseudo-file `<unknown>`. Reproduced standalone: `sys.addaudithook(...); import hashlib` records `('<unknown>', 'rb')` twice. The tool's real reads, `audit_path` and `dataset_path`, are both covered by the inferred `fs:read(audit_path)`, `fs:read(dataset_path)` and `fs:write(audit_path)`.
+2. **Coverage limit: 14 tools errored part way, so their traces are partial.**
+   - The 10 S05/M1 ledger tools stop at `json.loads` of the synthetic `.txt` audit file before they reach their write.
+   - S09 `yaml_to_json`: PyYAML is not installed.
+   - S09 `read_changelog`: a hard-coded `CHANGELOG.md` is missing from the sandbox.
+   - 2 csv-clean verifiers get a path where they expect an int.
+
+   For these tools, "0 misses" covers only the effects they reached before the error.
+3. **7 tools are inferred as unknown (top):** the built-in `write_file` 6 times ("dynamic builtin 'globals'"; built-ins are checked against the toolib table, not inferred), and `yaml_to_json` once (unmodelled import `yaml`). The "unknown but quiet when traced" count is 0.
+
+**Implementation.**
+- `experiments/effects/trace_effects.py` (the RUNNER audit hook) now ignores `open` events on pseudo-filenames (`<...>`), with a comment recording this failure.
+- Rerun result: `traced 83: unsound 0, unknown 7, unknown-but-quiet 0, errored 14`.
+- New file `experiments/final_eval/tools/summarize_calls.py`. It summarizes the shim's call logs (record and live) into `runs/calls.jsonl`, reusing `call_summary.one`.
+
+**Progress, recording (phase 5).** Done so far: H00, S01–S11, M1 and H00r task 0. All tasks finished with no errors and no refused calls. Code-only skills (S05, S08, M1, and S09 task 1) make 0 model calls and finish in 0.1–0.3 s of walker time, even on the 3.6 MB and 11.8 MB fixtures. Their reports show the real work was done: row counts of 150,000 and 120,000, and a `triage.txt` written.
+
+### 2026-12-10: Final evaluation, phase 5: recording with claude-cc/sonnet; root cause of the contact_to_csv call loop (Vinay, with Claude Code)
+
+**Progress.** Recorded one `upstream` run (Sigil at `c62f8b4`) per task with `python3 -W ignore experiments/final_eval/run_eval.py record`, using claude-cc/sonnet, one call at a time, through the counting shim with a cap of 15.
+- **Coverage:** 32 tasks (16 IR entries). 31 finished with no error. Rows are in `experiments/final_eval/runs/record.jsonl`; per-call rows are in `runs/calls.jsonl`, from `tools/summarize_calls.py`.
+- **Calls:**
+  - 72 CLI calls in the record phase. 57 of them are for the 31 good tasks, exactly 1 CLI call per byLLM `invoke` (the runner's own count is 57).
+  - The other 15 are R_contact's loop, plus 3 calls refused at the cap.
+  - 34,235 output tokens and 320k cache-write tokens. The API list price would be $1.64; a subscription bills nothing. The median call takes 1.16 s.
+- **Model time per task (walker `t`):**
+  - H00 (Claude Code hipaa IR): 53.8 s and 60.3 s, 5 calls each.
+  - H00r (raise2 hipaa IR): 17.0 s and 30.3 s, 3 calls each.
+  - S01: 17.3 s and 17.2 s. S02: 8.3 s and 8.0 s. S11: 5.3 s and 4.5 s. R_wp: 23.3 s. R_grep: 4.9 s.
+  - The code-only skills (S05, S08, M1, S09) make 0 calls and take 0.1–1.2 s.
+
+**Analysis: why R_contact (contact_to_csv) loops.** This is a bug in jac 0.37.25's byLLM, not in Sigil or our lowering.
+- `jaclang/byllm/tool_protocol.jac` `_extract_json_call` accepts any JSON object with a `name` field as a tool call when the tool list is empty (`if not tool_names or name in tool_names`). `extract_contact` returns `ExtractContactOut {name, email, company}` and has no tools. So the model's correct answer, `{"name": "Ada Lovelace", ...}`, is recovered as a call to a tool named "Ada Lovelace". byLLM then re-asks, and keeps doing so until the shim's cap.
+- **Evidence:**
+  - All 15 captured answers (`WORK/calls/R_contact_0.log.d/*.out`) are the same correct JSON, while the input tokens grow from 3,688 to 4,472.
+  - Direct probe: `recover_tool_calls({"content": "{\"name\": \"Ada Lovelace\", ...}"}, [])` returns a tool call `Ada Lovelace {}`. S11's `ExtractTicketOut {customer_name, ...}` returns none, which is why S11 runs fine.
+- This answers the 2026-11-30 open item "the contact_to_csv call loop": its cause was unknown then.
+- **Decision (Claude Code, within the approved plan):** R_contact is left out of the replays and the tables, with this reason. The fix belongs in byLLM (`tool_protocol.jac`): when the tool list is empty there is no tool to call, so no call should be recovered.
+
+**Progress, replays (phase 6), started.** `run_eval.py replay --only S05,M1,S08,S07,S06,S09,S03,S04,S10,S11,S02,S01,R_grep,R_wp,H00r,H00` runs in the background. It covers 4 configurations at latency scale 1.0, with launch-order shuffle in `carries` and `effects`; per-run rows go to `runs/replay.jsonl`.
+
+### 2026-12-10: Final evaluation, phase 6 (in progress): first race results, ordering audit, stress variant prepared (Vinay, with Claude Code)
+
+**Analysis: first replay result, S05 task 0, 20 runs per configuration** (`runs/replay.jsonl`, `results/replay.md`).
+- `upstream` and `seq` are both 20/20 byte-equal, with a median of 0.28 s.
+- **`carries` (naive parallelization) is wrong in 8 of 20 runs, with no stress added:**
+  - 6 runs wrote a different `audit.json`, with lost updates from concurrent read-modify-writes;
+  - 2 runs crashed with `JSONDecodeError: Extra data`: one ledger step read `audit.json` while another was halfway through writing it.
+
+  It is also *slower*: median 0.30 s, 0.94× upstream.
+
+**Analysis: ordering audit** (`results/constraints.md`, new `constraint_table()` in `make_tables.py`). Each of the 17 `require_before` constraints the authors wrote was checked against the lowered stages; a constraint is broken when its two steps share a stage.
+- **Effects mode breaks 0 of 17. Carries-only breaks 3:** `report_after_updates` in S05 and in M1, where `report_keys` shares the ledger stage, and `summary_first` in S07.
+- **Manual check of each effects-mode pair against its SKILL.md and IR:**
+  - H00 `verify_response ∥ save` and R_wp `verify ∥ save`: no later step reads `response_ok` or `plan_ok`, so `save` runs whatever the check finds, exactly as in the sequential order.
+  - H00 `disclaimer_before_save` still holds.
+  - S06 `append_decisions ∥ write_action_items`: a file append next to a model call.
+  - S07 `write_summary ∥ extract_keywords`: two model calls.
+  - S09 `write_settings ∥ read_changelog_md`: disjoint files, with a guard.
+  - The rest are read-only or model fan-outs.
+
+  None of these changes behaviour.
+
+**Implementation.**
+- `make_tables.py`:
+  - a "Wrong runs differ in" column (which file, or the report, differs);
+  - the constraint audit;
+  - cache-write tokens and refused calls in `calls.md`.
+- `tools/summarize_calls.py`: a `smoke` phase for the 3 calls of the earlier S11 smoke test.
+- `irs/S05s.agir`: a **labelled stress variant** of S05. Each of the 4 ledger tools gets `import time` and a `time.sleep(0.05)` between reading `audit.json` and writing it back. Nothing else changed.
+  - It is added to `run_eval.py suite()` as `S05s` (20 runs, kind `stress`).
+  - Lowered with `run_eval.py setup --only S05s --jobs 1`: 4 of 4 modules pass `jac check`. Its stages match S05 in both modes: carries puts the 5 ledger steps in one stage, and effects puts only `locate_dataset ∥ locate_audit_log` together.
+  - Since carries-only already races without it, the stress run is an extra measurement of the race rate under a wider window. It is not needed to show the race.
+
+### 2026-12-10: Final evaluation, tracer: the ledger tools' writes are now exercised (Vinay, with Claude Code)
+
+**Implementation.** In `experiments/effects/trace_effects.py`, `main()` now retries once when a tool raises `JSONDecodeError`. The retry writes `{"k": 1}` into every synthetic file argument, and the events of both runs are checked. The runner call moved into `_trace()`. `trace.md` gains the row "Tools re-run with JSON file contents".
+
+**Verification.** `python3 -W ignore experiments/effects/trace_effects.py experiments/final_eval/results/tools.jsonl experiments/final_eval/results/trace.md` gives `traced 83: unsound 0, unknown 7, unknown-but-quiet 0, errored 4`. Before the change, 14 tools errored.
+- **10 tools re-run:** the S05 and M1 ledger tools.
+- **Their writes are now observed:** for example, `record_sha256` shows `fs:write(audit_path.txt)`. Inference covers each one with `fs:write(audit_path)`. In M1 the coverage comes from inference, because M1 declares `pure`.
+- **4 tools still error:** S09 `yaml_to_json` (PyYAML is not installed), S09 `read_changelog` (hard-coded `CHANGELOG.md`), and the 2 csv-clean verifiers (they get a path where they expect an int). Their traces cover only what ran before the error.
+
+### 2026-12-10: Final evaluation, phase 6 (in progress): replay results for S05 and M1, all numbers (Vinay, with Claude Code)
+
+**Progress.** At 14:00, the replay begun at 13:47 had finished 271 of about 1,080 runs (`run_eval.py replay`; the order is S05, M1, S08, S07, S06, S09, S03, S04, S10, S11, S02, S01, R_grep, R_wp, H00r, H00).
+- **Rate:** about 3 s of jac start-up per run, plus the walker's own time.
+- **Expected end:** about 16:00.
+- **Replay misses:** 0 in every run so far; each run received its recorded answers. S05 and M1 make 0 model calls in every configuration.
+- **Settings:** latency scale 1.0; `SIGIL_ILP_SHUFFLE=1` in `carries` and `effects`.
+- **Correct** means the report and every written file are byte-equal to the first `upstream` replay.
+- **Times** are the walker's wall clock in seconds, with jac start-up excluded.
+
+**Results, 20 runs per configuration per task:**
+
+| IR | Task | Config | Median s | Min s | Max s | Speedup vs upstream | Correct | Wrong: different `audit.json` | Wrong: crashed (`JSONDecodeError`) |
+|---|---|---|---|---|---|---|---|---|---|
+| S05 | 0 | upstream | 0.285 | 0.279 | 0.336 | 1.00× | 20/20 | 0 | 0 |
+| S05 | 0 | seq | 0.283 | 0.280 | 0.321 | 1.01× | 20/20 | 0 | 0 |
+| S05 | 0 | carries | 0.303 | 0.288 | 0.336 | 0.94× | **12/20** | 6 | 2 (runs 8, 18) |
+| S05 | 0 | effects | 0.287 | 0.283 | 0.327 | 0.99× | 20/20 | 0 | 0 |
+| S05 | 1 | upstream | 0.284 | 0.276 | 0.363 | 1.00× | 20/20 | 0 | 0 |
+| S05 | 1 | seq | 0.281 | 0.277 | 0.283 | 1.01× | 20/20 | 0 | 0 |
+| S05 | 1 | carries | 0.293 | 0.285 | 0.297 | 0.97× | **13/20** | 4 | 3 (runs 2, 8, 11) |
+| S05 | 1 | effects | 0.282 | 0.278 | 0.298 | 1.01× | 20/20 | 0 | 0 |
+| M1 | 0 | upstream | 0.279 | 0.277 | 0.300 | 1.00× | 20/20 | 0 | 0 |
+| M1 | 0 | seq | 0.282 | 0.276 | 0.392 | 0.99× | 20/20 | 0 | 0 |
+| M1 | 0 | carries | 0.287 | 0.279 | 0.325 | 0.97× | **10/20** | 6 | 4 (runs 2, 5, 6, 11) |
+| M1 | 0 | effects | 0.282 | 0.278 | 0.316 | 0.99× | 20/20 | 0 | 0 |
+| M1 | 1 | upstream | 0.281 | 0.277 | 0.299 | 1.00× | 20/20 | 0 | 0 |
+| M1 | 1 | seq | 0.293 | 0.279 | 0.325 | 0.96× | 20/20 | 0 | 0 |
+| M1 | 1 | carries, effects | in progress | | | | | | |
+
+**Analysis.**
+1. **Naive parallelization corrupts results without any stress.** Carries-only is wrong in 25 of 60 runs so far (42%; 35%, 40% and 50% per task).
+   - **16 runs** finished but wrote a different `audit.json`: lost updates, where two ledger steps each read the file, added their key, and wrote it back.
+   - **9 runs** crashed with `JSONDecodeError: Extra data` (at chars 21, 75, 98 or 121). One step read `audit.json` while another was halfway through rewriting it.
+
+   These are the races that upstream's advisory stage (`fingerprint ∥ count_rows ∥ record_header ∥ count_empty_cells ∥ report_keys`) would cause if it were lowered.
+2. **Our effects mode is correct in 80 of 80 runs so far**, including M1. M1's tools *declare* `pure`, and inference from their code overrides the declaration (`G6_PAR (declared≠code)`), so the ledger steps stay sequential.
+3. **`seq` matches `upstream`** in output (100% byte-equal) and in time (0.96–1.01×). Our compiler with parallel lowering off behaves like Sigil before our work.
+4. **No speed to gain on these tasks, and none lost.** They are code-only (0 model calls, about 0.28 s), and the only stage effects mode keeps is `locate_dataset ∥ locate_audit_log`, two pure millisecond lookups.
+   - The "ideal" speedup from the upstream trace is 1.00×.
+   - Effects mode runs at 0.99–1.01× upstream. The flow/wait overhead is lost in the noise.
+   - Carries-only is *slower* (0.94–0.97×): five threads contend for the GIL on CSV work, for no gain.
+
+**Next steps.**
+- Finish the replays: S08, S07, S06, S09, S03, S04, S10, S11, S02, S01, R_grep, R_wp, H00r, H00.
+- Then the S05s stress replay, the live subset, `bench_final.py` and the spawn probe, followed by the test suites.
+
+### 2026-12-10: Final evaluation, phase 6 (in progress): replay results for M1 task 1, S08 and S07, all numbers (Vinay, with Claude Code)
+
+**Progress.** At 14:17 the replay had finished 558 of about 1,080 runs. There are 0 replay misses in every run so far, and the model-call counts are equal across configurations: S07 makes 2 calls per run in all 4 configurations; S08 and M1 make 0.
+
+**Results** (times in seconds, walker wall clock; correct = byte-equal to the first `upstream` replay):
+
+| IR | Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Correct | Wrong runs differ in |
+|---|---|---|---|---|---|---|---|---|---|
+| M1 | 1 | upstream | 20 | 0.281 | 0.277 | 0.299 | 1.00× | 20/20 | |
+| M1 | 1 | seq | 20 | 0.293 | 0.279 | 0.325 | 0.96× | 20/20 | |
+| M1 | 1 | carries | 20 | 0.302 | 0.290 | 0.342 | 0.93× | **17/20** | `audit.json` ×2, plus 1 crash (`JSONDecodeError: Extra data`, char 116, run 9) |
+| M1 | 1 | effects | 20 | 0.289 | 0.283 | 0.356 | 0.97× | 20/20 | |
+| S08 | 0 | upstream | 20 | 0.119 | 0.116 | 0.128 | 1.00× | 20/20 | |
+| S08 | 0 | seq | 20 | 0.117 | 0.114 | 0.136 | 1.02× | 20/20 | |
+| S08 | 0 | carries | 20 | 0.119 | 0.116 | 0.126 | 1.00× | 20/20 | |
+| S08 | 0 | effects | 20 | 0.118 | 0.116 | 0.123 | 1.01× | 20/20 | |
+| S08 | 1 | upstream | 20 | 0.102 | 0.100 | 0.109 | 1.00× | 20/20 | |
+| S08 | 1 | seq | 20 | 0.101 | 0.099 | 0.105 | 1.01× | 20/20 | |
+| S08 | 1 | carries | 20 | 0.102 | 0.101 | 0.110 | 1.00× | 20/20 | |
+| S08 | 1 | effects | 20 | 0.103 | 0.101 | 0.117 | 0.99× | 20/20 | |
+| S07 | 0 (distinct files) | upstream | 10 | 4.000 | 3.995 | 4.011 | 1.00× | 10/10 | |
+| S07 | 0 | seq | 10 | 3.997 | 3.995 | 3.998 | 1.00× | 10/10 | |
+| S07 | 0 | carries | 10 | 2.518 | 2.516 | 2.522 | 1.59× | 10/10 | |
+| S07 | 0 | effects | 10 | 2.519 | 2.515 | 2.520 | **1.59×** (ideal 1.60×) | 10/10 | |
+| S07 | 1 (same file) | upstream | 10 | 4.399 | 4.396 | 4.402 | 1.00× | 10/10 | |
+| S07 | 1 | seq | 10 | 4.401 | 4.397 | 4.413 | 1.00× | 10/10 | |
+| S07 | 1 | carries | 10 | 2.453 | 2.451 | 2.456 | 1.79× | **3/10** | report ×7, `digest.md` ×7 |
+| S07 | 1 | effects | 10 | (running) | | | | | |
+
+**Analysis.**
+1. **M1 after both tasks:**
+   - carries is wrong in 13 of 40 runs: 8 with a different `audit.json` and 5 crashes;
+   - effects is correct in 40 of 40.
+   - **S05 and M1 together:** carries is wrong in 28 of 80 runs (35%): 18 lost updates and 10 crashes. Effects is correct in 80 of 80, and `seq` and `upstream` in 80 of 80 each.
+2. **S07 task 1: a second kind of race (two appends to one file).** Both append steps write `out/digest.md`.
+   - **6 runs (1, 2, 3, 4, 7, 9) lost the blank line between the sections.** `append_summary` and `append_keywords` each *check* whether the file is non-empty to choose a separator and then append (check-then-act). Run concurrently, both saw an empty file.
+   - **1 run (8) wrote the Keywords section before the Summary section.** That breaks the authored constraint `summary_first`, which carries-only puts inside one stage (see the ordering audit).
+
+   Carries-only is fast here (1.79×) but wrong in 7 of 10 runs.
+3. **S07 task 0 (distinct files): effects mode gets the speedup safely.** 1.59× against an ideal of 1.60×: the stage `write_summary ∥ extract_keywords` overlaps the two model calls. Effects mode serializes only the two appends, whose target it infers as `*`, so it gives up nothing measurable: the appends take milliseconds.
+4. **S08:** no configuration parallelizes it, because the author chained the shell steps through a status carry. All 4 configurations are 20/20 correct and equal in time (0.99–1.02×), so the flow/wait machinery adds no cost when no stage is lowered.
+
+### 2026-12-10: Final evaluation, phase 6 (in progress): S07 complete (all 3 tasks), all numbers (Vinay, with Claude Code)
+
+**Progress.** At 14:24 the replay had finished 626 of about 1,080 runs, with 0 runs with replay misses. It is now running S06. The remaining work is about 100 min: S06, S09, S03, S04, S10, S11, S02, S01, R_grep, R_wp, H00r, H00. Expected end ≈ 16:05.
+
+**Results, S07 tasks 1 and 2** (task 0 is in the previous entry). Times in seconds; 2 model calls per run in every configuration.
+
+| IR | Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Correct | Wrong runs differ in |
+|---|---|---|---|---|---|---|---|---|---|
+| S07 | 1 (`digest.md` twice) | upstream | 10 | 4.399 | 4.396 | 4.402 | 1.00× | 10/10 | |
+| S07 | 1 | seq | 10 | 4.401 | 4.397 | 4.413 | 1.00× | 10/10 | |
+| S07 | 1 | carries | 10 | 2.453 | 2.451 | 2.456 | 1.79× | **3/10** | report ×7, `digest.md` ×7 |
+| S07 | 1 | effects | 10 | 2.453 | 2.441 | 2.481 | **1.79×** | **10/10** | |
+| S07 | 2 (`out/digest.md` vs `./out/digest.md`) | upstream | 10 | 4.293 | 4.286 | 4.326 | 1.00× | 10/10 | |
+| S07 | 2 | seq | 10 | 4.288 | 4.281 | 4.295 | 1.00× | 10/10 | |
+| S07 | 2 | carries | 10 | 2.467 | 2.462 | 2.468 | 1.74× | **4/10** | report ×6, `out/digest.md` ×6 |
+| S07 | 2 | effects | 10 | 2.464 | 2.462 | 2.475 | **1.74×** | **10/10** | |
+
+**Analysis.**
+1. **S07 totals:**
+   - carries is wrong in 13 of 30 runs (all in tasks 1 and 2, where the two appends hit one file);
+   - effects is correct in 30 of 30, with speedups of 1.59×, 1.79× and 1.74×;
+   - upstream and seq are 30/30.
+2. **Effects mode reaches the same speedup as the naive lowering, without the races.** On tasks 1 and 2, carries and effects have the same median time (2.453 vs 2.453 s, 2.467 vs 2.464 s). All the gain comes from overlapping the two model calls (`write_summary ∥ extract_keywords`), which effects keeps. Serializing the two millisecond appends costs nothing measurable.
+3. **Task 2: a path alias written two ways.** The two appends name `out/digest.md` and `./out/digest.md`. Carries-only was wrong in 6 of 10 runs:
+   - all 6 (runs 0, 1, 2, 7, 8, 9) lost the blank-line separator (the check-then-append race);
+   - run 8 *also* wrote Keywords before Summary.
+
+   Effects mode infers the append target as `*`, so it serializes the pair statically. No guard events were recorded (Counter() is empty), as the static analysis predicted. The runtime alias guard is therefore not exercised by S07. Its use is covered by H00r and S09 (guarded stages), which are still to run.
+4. **Revised totals for the race skills so far (S05, M1, S07; 110 runs per configuration):**
+   - carries: 41 wrong (18 lost updates, 10 crashes, 13 broken digests);
+   - effects: 0 wrong;
+   - upstream and seq: 0 wrong.
+
+### 2026-12-10: Final evaluation, phase 6: the laptop lid closed once during the replays (Vinay, with Claude Code)
+
+**What happened.** `pmset -g log` shows `Entering DarkWake state due to 'Clamshell Sleep'` at 14:28:20, then `DarkWake to FullWake ... UserActivity` at 14:28:21. The system was asleep for about 1 s.
+
+**Effect on the runs: none visible.**
+- The replay process (pid 7183, `run_eval.py replay`, started 13:47) and its runner kept going.
+- The run in progress was S06 task 1. Its times show no outlier: upstream 3.495–3.502 s, seq 3.497–3.505 s, carries runs 0–5 3.491–3.513 s.
+- Most likely the pause fell inside jac start-up, which is not timed.
+- 664 of about 1,080 runs were done at 14:28:43.
+
+**Risk.** The machine is on battery, at 50% and discharging at 14:28. `caffeinate -ims` (pid 12103, 4 h) prevents only *idle* sleep. It does not prevent sleep when the lid is closed. Before the remaining runs (about 95 min of replays, then the live runs and the bench), the laptop should be plugged in with the lid open.
+
+### 2026-12-10: Final evaluation, environment: sleep disabled for the rest of the run (Vinay)
+
+**Change.** Vinay ran `sudo pmset -a disablesleep 1`, so a closed lid no longer puts the machine to sleep. Verified with `pmset -g`: `SleepDisabled 1`; sleep is also prevented by caffeinate (pid 12103).
+
+**Must be reverted** when the evaluation ends: `sudo pmset -a disablesleep 0`.
+
+**Power.** At the time the machine was still on battery: 49%, discharging, with about 2:13 left by `pmset -g batt`. About 3 h of work remains (replays until about 16:05, then the stress replay, live runs, bench, spawn probe and tests), so the charger is needed.
+
+**Network.** The replays and the bench make no network calls. Only the live subset (about 16:20–16:35, roughly 25 claude-cc calls) needs Wi-Fi.
+
+### 2026-12-10: Final evaluation: remaining steps chained to run unattended (Vinay, with Claude Code)
+
+**Decision (Vinay):** "Run on auto, don't wait for me at any point. Complete everything."
+
+**Implementation.** New script `experiments/final_eval/tools/finish_pipeline.sh <replay_pid>`. It waits for the main replay (pid 7183) to exit, then runs each remaining step in order:
+1. the S05s stress replay;
+2. the live subset (`run_eval.py live --only S01,H00 --runs 2`, real claude-cc/sonnet calls);
+3. `summarize_calls.py`;
+4. `bench_final.py --runs 5` (p1–p16 with an `upstream` column);
+5. `spawn_probe.py --runs 20`;
+6. the test groups, each as its own process: the core group, the AI group, `lowering_fix_tests.jac` alone, and `compiler.test.jac`;
+7. `make_tables.py`.
+
+Each step logs to `fe_work/pipeline/<step>.log` and appends `<time> <step> exit=<code>` to `fe_work/pipeline/pipeline.status`. It was started at about 14:35 as background task `bp6oq0lto`.
+
+### 2026-12-10: Final evaluation, phase 6 (in progress): S06, S09, S03, S04, S10 and S02 task 0, all numbers; two replay groups to re-run (Vinay, with Claude Code)
+
+**Progress.** At 14:48 the replay had finished 896 of about 1,080 runs. There are 0 replay misses, and the model-call counts are equal across configurations in every group that ran.
+
+**Results** (times in seconds, walker wall clock; correct = byte-equal to the first `upstream` replay; `S09` guard = runtime `_ilp_distinct` decisions):
+
+| IR | Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Ideal | Correct | Calls/run | Guard |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| S06 | 0 | upstream | 10 | 4.194 | 4.193 | 4.197 | 1.00× | | 10/10 | 2 | |
+| S06 | 0 | seq | 10 | 4.194 | 4.191 | 4.198 | 1.00× | | 10/10 | 2 | |
+| S06 | 0 | carries | 10 | 4.197 | 4.193 | 4.200 | 1.00× | | 10/10 | 2 | |
+| S06 | 0 | effects | 10 | 4.196 | 4.192 | 4.199 | 1.00× | 1.00× | 10/10 | 2 | |
+| S06 | 1 | upstream | 10 | 3.498 | 3.495 | 3.502 | 1.00× | | 10/10 | 2 | |
+| S06 | 1 | seq | 10 | 3.500 | 3.497 | 3.505 | 1.00× | | 10/10 | 2 | |
+| S06 | 1 | carries | 10 | 3.504 | 3.491 | 3.538 | 1.00× | | 10/10 | 2 | |
+| S06 | 1 | effects | 10 | 3.498 | 3.494 | 3.503 | 1.00× | 1.00× | 10/10 | 2 | |
+| S09 | 0 | upstream | 5 | 0.107 | 0.103 | 0.195 | 1.00× | | 5/5 | 0 | |
+| S09 | 0 | seq | 5 | 0.135 | 0.113 | 0.166 | 0.79× | | 5/5 | 0 | |
+| S09 | 0 | carries | 5 | 0.108 | 0.107 | 0.111 | 0.99× | | 5/5 | 0 | |
+| S09 | 0 | effects | 5 | 0.113 | 0.107 | 0.118 | 0.95× | 1.08× | 5/5 | 0 | parallel ×5 |
+| S09 | 1 | upstream | 5 | 0.114 | 0.109 | 0.155 | 1.00× | | 5/5 | 0 | |
+| S09 | 1 | seq | 5 | 0.106 | 0.104 | 0.108 | 1.08× | | 5/5 | 0 | |
+| S09 | 1 | carries | 5 | 0.111 | 0.106 | 0.115 | 1.03× | | 5/5 | 0 | |
+| S09 | 1 | effects | 5 | 0.108 | 0.105 | 0.117 | 1.06× | 1.09× | 5/5 | 0 | parallel ×5 |
+| S03 | 0 | upstream | 5 | 2.275 | 2.272 | 2.279 | 1.00× | | 5/5 | 1 | |
+| S03 | 0 | seq | 5 | 2.277 | 2.272 | 2.279 | 1.00× | | 5/5 | 1 | |
+| S03 | 0 | carries | 5 | 2.279 | 2.275 | 2.282 | 1.00× | | 5/5 | 1 | |
+| S03 | 0 | effects | 5 | 2.281 | 2.276 | 2.283 | 1.00× | 1.00× | 5/5 | 1 | |
+| S03 | 1 | upstream | 5 | 2.843 | 2.838 | 2.848 | 1.00× | | 5/5 | 1 | |
+| S03 | 1 | seq | 5 | 2.846 | 2.845 | 2.862 | 1.00× | | 5/5 | 1 | |
+| S03 | 1 | carries | 5 | 2.845 | 2.843 | 2.848 | 1.00× | | 5/5 | 1 | |
+| S03 | 1 | effects | 5 | 2.843 | 2.841 | 2.846 | 1.00× | 1.00× | 5/5 | 1 | |
+| S04 | 0 | upstream | 5 | 1.598 | 1.585 | 1.604 | 1.00× | | 5/5 | 1 | |
+| S04 | 0 | seq | 5 | 1.601 | 1.597 | 1.662 | 1.00× | | 5/5 | 1 | |
+| S04 | 0 | carries | 5 | 1.599 | 1.595 | 1.600 | 1.00× | | 5/5 | 1 | |
+| S04 | 0 | effects | 5 | 1.597 | 1.596 | 1.602 | 1.00× | 1.01× | 5/5 | 1 | |
+| S04 | 1 | upstream | 5 | 1.711 | 1.708 | 1.713 | 1.00× | | 5/5 | 1 | |
+| S04 | 1 | seq | 5 | 1.714 | 1.710 | 1.717 | 1.00× | | 5/5 | 1 | |
+| S04 | 1 | carries | 5 | 1.708 | 1.707 | 1.711 | 1.00× | | 5/5 | 1 | |
+| S04 | 1 | effects | 5 | 1.709 | 1.706 | 1.724 | 1.00× | 1.01× | 5/5 | 1 | |
+| S10 | 0 | upstream | 5 | 3.225 | 3.225 | 3.228 | 1.00× | | 5/5 | 1 | |
+| S10 | 0 | seq | 5 | 3.227 | 3.224 | 3.229 | 1.00× | | 5/5 | 1 | |
+| S10 | 0 | carries | 5 | 3.228 | 3.227 | 3.231 | 1.00× | | 5/5 | 1 | |
+| S10 | 0 | effects | 5 | 3.227 | 3.225 | 3.228 | 1.00× | 1.00× | 5/5 | 1 | |
+| S10 | 1 | upstream | 5 | 1.982 | 1.981 | 1.986 | 1.00× | | 5/5 | 1 | |
+| S10 | 1 | seq | 5 | 1.983 | 1.981 | 1.984 | 1.00× | | 5/5 | 1 | |
+| S10 | 1 | carries | 5 | 1.985 | 1.981 | 1.989 | 1.00× | | 5/5 | 1 | |
+| S10 | 1 | effects | 5 | 1.988 | 1.985 | 1.990 | 1.00× | 1.00× | 5/5 | 1 | |
+| S02 | 0 | upstream | 5 | 8.388 | 8.382 | 8.405 | 1.00× | | 5/5 | 4 | |
+| S02 | 0 | seq | 5 | 8.391 | 8.389 | 8.399 | 1.00× | | 5/5 | 4 | |
+| S02 | 0 | carries | 5 | 4.381 | 4.379 | 4.386 | **1.91×** | | 5/5 | 4 | |
+| S02 | 0 | effects | 5 | (to re-run, see below) | | | | | | 4 | |
+
+**Analysis.**
+1. **S02 (3 parallel EXTRACT calls): 1.91× in carries-only.** This is the largest speedup so far; the effects-mode numbers follow in the re-run.
+2. **Where no model call sits in a stage, the timings show it** (S03, S04, S06, S09, S10): every configuration is within 0.99–1.01× of upstream, except the sub-second S09.
+   - **S04** parallelizes 3 read-only shell steps, but they take milliseconds. The one model call dominates: ideal 1.01×, achieved 1.00×.
+   - **S03:** effects mode serializes the 3 export writes, and loses nothing (the steps take milliseconds).
+   - **S06:** contiguous packing keeps the two model calls apart in every mode (ideal 1.00×), so there is no speedup to get.
+   - **S10:** no stage at all.
+3. **S09: the runtime alias guard decided "parallel" in 10 of 10 effects runs.** `settings.json` and `CHANGELOG.md` are different files. All runs are correct.
+   - S09 takes about 0.11 s, so its ratios (0.79–1.08×) are noise at the millisecond level.
+   - One example: upstream run 0 took 0.195 s against a 0.103 s minimum.
+4. **No wrong run in any of these groups, in any configuration.** This is expected, since none of them realizes a true conflict.
+
+**Two replay groups must be re-run. Neither failure involves our code.**
+1. **S11 (control):** every `seq`, `carries` and `effects` run (30 runs) died immediately with `ModuleNotFoundError: No module named '_jac_app_a695fa610719fdf2'`. This is jac's prepared-application cache. The `upstream` runs before them were fine: 5/5 per task, medians 5.325 s and 4.579 s. A manual run in `run/S11/seq` at 14:48 started normally ("Restoring prepared application").
+2. **S02 task 0, effects, run 3:** `PgWireError ... 40001 could not serialize access` from jac's graph store. **Cause: my manual `jac run` (the S11 check above) shared the `fe_work` jac project with the running replay.** Lesson: never run a second `jac run` under `fe_work` while a replay is running.
+
+**Decisions.**
+- **Vinay: "You don't need to fix something that is not ours."** The jac/byLLM faults are not investigated or fixed: the `ModuleNotFoundError`, the graph-store conflict, and the `contact_to_csv` loop from the earlier entry. They are recorded as findings outside our code.
+- **Re-run only, as measurement hygiene (Claude Code).** `finish_pipeline.sh` was stopped (task `bp6oq0lto`), given a re-run step, and restarted as task `bwt9uvy16` with `RERUN=S11,S02`. After the main replay exits, it:
+  1. moves all S11 and S02 rows from `runs/replay.jsonl` into `runs/replay_superseded.jsonl` (kept, not deleted);
+  2. re-runs `replay --only S11,S02` (all 4 configurations);
+  3. continues with the stress replay, live runs, bench, spawn probe, tests and tables.
+
+### 2026-12-10: Final evaluation, phase 6 (in progress): S02 and S01 task 0, the model fan-out speedups, all numbers (Vinay, with Claude Code)
+
+**Progress.** At 14:56 the replay had finished 941 of about 1,080 runs, with 0 replay misses. Still to run: S01 task 1, R_grep, R_wp, H00r, H00. Battery 43%, discharging, about 3:36 left by macOS's estimate.
+
+**Results** (times in seconds; correct = byte-equal to the first `upstream` replay):
+
+| IR | Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Ideal | Correct | Calls/run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| S01 (3 parallel review passes) | 0 | upstream | 5 | 17.344 | 17.341 | 17.351 | 1.00× | | 5/5 | 3 |
+| S01 | 0 | seq | 5 | 17.345 | 17.343 | 17.352 | 1.00× | | 5/5 | 3 |
+| S01 | 0 | carries | 5 | 6.207 | 6.195 | 6.217 | 2.79× | | 5/5 | 3 |
+| S01 | 0 | effects | 5 | 6.206 | 6.204 | 6.211 | **2.79×** | 2.80× | 5/5 | 3 |
+| S02 (3 parallel EXTRACTs) | 0 | upstream | 5 | 8.388 | 8.382 | 8.405 | 1.00× | | 5/5 | 4 |
+| S02 | 0 | seq | 5 | 8.391 | 8.389 | 8.399 | 1.00× | | 5/5 | 4 |
+| S02 | 0 | carries | 5 | 4.381 | 4.379 | 4.386 | 1.91× | | 5/5 | 4 |
+| S02 | 0 | effects | 5 | 4.371 | 4.360 | 4.375 | **1.92×** | 1.92× | 4/5 (+1 run hit the PgWireError I caused, see the previous entry) | 4 |
+| S02 | 1 | upstream | 5 | 8.037 | 8.025 | 8.040 | 1.00× | | 5/5 | 4 |
+| S02 | 1 | seq | 5 | 8.038 | 8.027 | 8.058 | 1.00× | | 5/5 | 4 |
+| S02 | 1 | carries | 5 | 4.368 | 4.364 | 4.371 | 1.84× | | 5/5 | 4 |
+| S02 | 1 | effects | 5 | 4.366 | 4.363 | 4.369 | **1.84×** | 1.85× | 5/5 | 4 |
+
+**Analysis.**
+1. **The largest speedups so far are where the model calls fan out: S01 at 2.79× and S02 at 1.84–1.92×.** Each reaches its ideal to within 0.01×: 2.79 against 2.80, 1.92 against 1.92, 1.84 against 1.85. So the flow/wait lowering adds no measurable overhead next to model latency.
+2. **Effects mode is exactly as fast as carries-only wherever no step conflicts** (6.206 vs 6.207 s, 4.371 vs 4.381 s, 4.366 vs 4.368 s). The analysis removes no useful parallelism here.
+3. All of S02 is still re-run after the main replay (decided earlier); these rows then move to `replay_superseded.jsonl`.
+
+### 2026-12-10: Final evaluation, phase 6 (in progress): S01 task 1, R_grep, R_wp, H00r task 0, all numbers; ETA recomputed from measured times (Vinay, with Claude Code)
+
+**Progress.** At 15:20 the replay had finished 1,021 of about 1,080 runs, with 0 replay misses and 0 errors in these groups. It is now on H00r task 1. Battery 40%, discharging, about 5:07 left by macOS's estimate.
+
+**Results** (times in seconds; correct = byte-equal to the first `upstream` replay):
+
+| IR | Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Ideal | Correct | Calls/run | Guard |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| S01 | 1 | upstream | 5 | 17.239 | 17.238 | 17.245 | 1.00× | | 5/5 | 3 | |
+| S01 | 1 | seq | 5 | 17.242 | 17.237 | 17.243 | 1.00× | | 5/5 | 3 | |
+| S01 | 1 | carries | 5 | 8.504 | 8.503 | 8.512 | 2.03× | | 5/5 | 3 | |
+| S01 | 1 | effects | 5 | 8.508 | 8.502 | 8.508 | **2.03×** | 2.03× | 5/5 | 3 | |
+| R_grep | 0 | upstream | 5 | 4.933 | 4.933 | 4.937 | 1.00× | | 5/5 | 3 | |
+| R_grep | 0 | seq | 5 | 4.939 | 4.929 | 4.942 | 1.00× | | 5/5 | 3 | |
+| R_grep | 0 | carries | 5 | 3.854 | 3.849 | 3.859 | 1.28× | | 5/5 | 3 | |
+| R_grep | 0 | effects | 5 | 3.854 | 3.853 | 3.860 | **1.28×** | 1.29× | 5/5 | 3 | |
+| R_wp | 0 | upstream | 5 | 23.358 | 23.356 | 23.358 | 1.00× | | 5/5 | 2 | |
+| R_wp | 0 | seq | 5 | 23.357 | 23.352 | 23.359 | 1.00× | | 5/5 | 2 | |
+| R_wp | 0 | carries | 5 | 23.358 | 23.357 | 23.364 | 1.00× | | 5/5 | 2 | |
+| R_wp | 0 | effects | 5 | 23.361 | 23.357 | 23.367 | 1.00× | 1.00× | 5/5 | 2 | |
+| H00r | 0 | upstream | 5 | 17.088 | 17.076 | 17.099 | 1.00× | | 5/5 | 3 | |
+| H00r | 0 | seq | 5 | 17.084 | 17.080 | 17.096 | 1.00× | | 5/5 | 3 | |
+| H00r | 0 | carries | 5 | 15.728 | 15.725 | 15.738 | 1.09× | | 5/5 | 3 | |
+| H00r | 0 | effects | 5 | 15.726 | 15.725 | 15.731 | **1.09×** | 1.09× | 5/5 | 3 | parallel ×5 |
+
+**Analysis.**
+- **S01 over both tasks:** 2.79× and 2.03×, each at its ideal.
+- **R_grep:** 1.28× (ideal 1.29×).
+- **R_wp:** 1.00×. Its only stage is `verify ∥ save`, two millisecond code steps.
+- **H00r task 0:** 1.09× (ideal 1.09×). The runtime guard on `emit_review ∥ emit_technical_assessment` decided "parallel" in 5 of 5 runs: the two output files differ.
+- **Comparison with the 2026-11-30 report:** the older report had grep_summary at 1.37× and hipaa #0 at 1.12×. Those runs used a *different recording*, an earlier claude-cc session with different latencies. The new numbers come from today's recording, so the two sets are not directly comparable.
+
+**ETA, recomputed from measured times.** jac start-up is 3.1–3.3 s per run (wall minus `t` in `record.jsonl`).
+
+| Step | Estimate | Ends |
+|---|---|---|
+| H00r task 1: 9 sequential runs × 33.4 s + 10 parallel runs × about 32 s | ≈ 620 s | |
+| H00 tasks 0 and 1: 20 sequential runs × 57–63 s + 20 parallel runs × 53–59 s | ≈ 2,330 s | **main replay ≈ 16:09** |
+| S11 + S02 re-run: 80 runs | ≈ 700 s | ≈ 16:21 |
+| S05s stress: 160 runs × 3.6 s | ≈ 580 s | ≈ 16:31 |
+| Live: S01 and H00, 16 runs against the real model | ≈ 600 s | ≈ 16:41 |
+| Bench: 13 probes × 4 modes, 52 lowerings × 4.5 s + 260 runs × about 4.9 s | ≈ 1,500 s | ≈ 17:06 |
+| Spawn probe (20 runs) + 4 test groups (about 3 min) | ≈ 300 s | **unattended steps ≈ 17:11** |
+| Logging, FINAL_EVALUATION.md, report update and build, commit | ≈ 45 min | **all ≈ 17:55** |
+
+### 2026-12-10: Final evaluation, phase 6: main replay finished; hipaa results, all numbers (Vinay, with Claude Code)
+
+**Progress.** The main replay (task `bqx7ma8pg`, started 13:47) exited with code 0 at about 16:10: 1,080 runs, 0 replay misses. `finish_pipeline.sh` logged `16:10:15 replay_done exit=0`, moved the S11 and S02 rows aside, and started the re-run (`replay --only S11,S02`).
+
+**Results, hipaa** (times in seconds; correct = byte-equal to the first `upstream` replay; H00r task 0 is in the previous entry):
+
+| IR | Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Ideal | Correct | Calls/run | Guard |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| H00 (Claude Code IR) | 0 | upstream | 5 | 53.838 | 53.830 | 53.849 | 1.00× | | 5/5 | 5 | |
+| H00 | 0 | seq | 5 | 53.836 | 53.834 | 53.849 | 1.00× | | 5/5 | 5 | |
+| H00 | 0 | carries | 5 | 50.974 | 50.970 | 50.976 | 1.06× | | 5/5 | 5 | |
+| H00 | 0 | effects | 5 | 50.979 | 50.971 | 50.983 | **1.06×** | 1.06× | 5/5 | 5 | |
+| H00 | 1 | upstream | 5 | 60.365 | 60.357 | 60.371 | 1.00× | | 5/5 | 5 | |
+| H00 | 1 | seq | 5 | 60.359 | 60.353 | 60.371 | 1.00× | | 5/5 | 5 | |
+| H00 | 1 | carries | 5 | 57.762 | 57.760 | 57.766 | 1.05× | | 5/5 | 5 | |
+| H00 | 1 | effects | 5 | 57.755 | 57.746 | 57.762 | **1.05×** | 1.05× | 5/5 | 5 | |
+| H00r (raise2 IR) | 1 | upstream | 5 | 30.333 | 30.331 | 30.336 | 1.00× | | 5/5 | 3 | |
+| H00r | 1 | seq | 5 | 30.334 | 30.329 | 30.342 | 1.00× | | 5/5 | 3 | |
+| H00r | 1 | carries | 5 | 28.948 | 28.937 | 28.956 | 1.05× | | 5/5 | 3 | |
+| H00r | 1 | effects | 5 | 28.951 | 28.948 | 28.968 | **1.05×** | 1.05× | 5/5 | 3 | parallel ×5 |
+
+**Analysis.**
+1. **hipaa gains are small: 1.05–1.09× across both IRs and all four tasks, each at its ideal.**
+   - H00 parallelizes `classify_request ∥ identify_audience ∥ identify_scope` (three short calls) and `verify_response ∥ save` (code). The long drafting call stays alone on the critical path: about 45 s of the 54–60 s.
+   - H00r saves about 1.4 s per task.
+2. **The two front-ends give similar speedups on the same skill** (H00 1.05–1.06×, H00r 1.05–1.09×). The Claude Code IR is slower in absolute terms (54–60 s against 17–30 s). It has 10 nodes and 5 model calls, against raise2's 7 nodes and 3 calls, and its drafting answer is longer.
+3. **The H00r guard decided "parallel" in 10 of 10 effects runs over the two tasks:** `emit_review` and `emit_technical_assessment` write different files.
+
+**Main replay totals, before the S11/S02 re-run.** Every group of every IR other than S11 and S02 is complete, and in all of them:
+- **`upstream` and `seq` are 100% correct;**
+- **`effects` is 100% correct;**
+- **`carries` is wrong only on the true-conflict tasks** (S05, M1, S07 tasks 1–2), 41 runs in total.
+
+### 2026-12-10: Final evaluation, phases 6–7: pipeline results (S02 re-run, live, bench with upstream, spawn probe, tests); S11 and S05s harness faults found and fixed (Vinay, with Claude Code)
+
+**Progress.** `finish_pipeline.sh` (task `bwt9uvy16`) completed every step. From `fe_work/pipeline/pipeline.status`:
+
+| Step | Finished at | Exit |
+|---|---|---|
+| main replay done | 16:10:15 | 0 |
+| re-run S11, S02 | 16:19:57 | 0 |
+| S05s stress | 16:27:28 | 0 (but every run failed, see 3 below) |
+| live | 16:37:48 | 0 |
+| call summary | 16:37:49 | 0 |
+| bench | 17:04:51 | 0 |
+| spawn probe | 17:06:56 | 0 |
+| test_core | 17:07:46 | 1 (the known crash, see 5) |
+| test_ai | 17:08:25 | 0 |
+| test_lowering_fix | 17:08:34 | 0 |
+| test_compiler | 17:08:41 | 0 |
+| tables | 17:08:41 | 0 |
+
+**1. S02 re-run** (replaces the rows that included my PgWireError; those rows are in `runs/replay_superseded.jsonl`). 0 errors, 0 misses, 4 calls per run in every configuration.
+
+| Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Ideal | Correct |
+|---|---|---|---|---|---|---|---|---|
+| 0 | upstream | 5 | 8.390 | 8.387 | 8.401 | 1.00× | | 5/5 |
+| 0 | seq | 5 | 8.388 | 8.381 | 8.391 | 1.00× | | 5/5 |
+| 0 | carries | 5 | 4.381 | 4.375 | 4.386 | 1.92× | | 5/5 |
+| 0 | effects | 5 | 4.384 | 4.380 | 4.388 | **1.91×** | 1.92× | 5/5 |
+| 1 | upstream | 5 | 8.050 | 8.041 | 8.059 | 1.00× | | 5/5 |
+| 1 | seq | 5 | 8.052 | 8.045 | 8.060 | 1.00× | | 5/5 |
+| 1 | carries | 5 | 4.380 | 4.375 | 4.386 | 1.84× | | 5/5 |
+| 1 | effects | 5 | 4.379 | 4.375 | 4.382 | **1.84×** | 1.85× | 5/5 |
+
+**2. S11 failed again in the re-run, so the failure was not transient and not jac's.** This **corrects the earlier entry** that put it down to jac's app cache.
+- **Cause:** our replay harness (`experiments/effects/replay_runner.jac`) pickles each recorded answer. S11's `extract_ticket` returns an *object* (`ExtractTicketOut`), whose pickle names the module of the folder it was recorded in (`_jac_app_a695fa610719fdf2...upstream.agent`). Replaying in the `seq`, `carries` or `effects` folder, `pickle.loads` cannot import that module: `ModuleNotFoundError`. `upstream` worked because it replays in the folder it recorded in.
+- S11 is the only replayed IR with an object-typed model slot (R_contact, the other one, was not replayed).
+- My 14:48 manual check "worked" only because I passed a dummy task. Its first prompt missed the recording, so nothing was unpickled.
+- **Fix (ours, in the harness):** a `::py::` `_AgentUnpickler`, whose `find_class` falls back to the class of that name in the `agent` module this run imported. Replay now uses `_loads()` instead of `pickle.loads`. The same generated `obj` exists in every lowering.
+  - A first attempt written in Jac failed `jac check`: `E1090: Cannot raise tuple[...]`, then `raise err` on an `any`. Hence the `::py::` block.
+- **Verification:** a manual replay of S11 task 0 in `run/S11/seq` returned the full `TicketReply` in 5.337 s, with no error. The new runner was copied into the 4 `run/S11/<cfg>` folders and their `.pristine` copies. My manual run's output (`reply_1042.md`) was removed, and the folder checked equal to `.pristine`.
+
+**3. S05s (stress) failed in every run (160 of 160): there was no recording file.** S05s makes 0 model calls, but `run_eval.py` still opens `rec/S05s_<task>.pkl`, which was never recorded. Fix: copied S05's two recordings (each a pickle with 0 entries) to `rec/S05s_0.pkl` and `rec/S05s_1.pkl`.
+
+**Re-run of S11 and S05s.** The 200 failed rows were moved to `runs/replay_superseded.jsonl` (80 in total from the earlier S11/S02 move, plus these). `replay --only S11,S05s` was started at about 17:15 (task `bwswjeag6`); results follow in the next entry.
+
+**4. Live subset** (claude-cc/sonnet every run, no recording; `upstream` and `effects` alternating). 16 runs, 0 errors. Model calls per run equal to the recording (S01: 3, H00: 5). Each run wrote the same single output file.
+
+| IR | Task | Config | Runs | Times s | Median s | Speedup vs upstream |
+|---|---|---|---|---|---|---|
+| S01 | 0 | upstream | 2 | 14.94, 14.21 | 14.58 | 1.00× |
+| S01 | 0 | effects | 2 | 5.74, 5.40 | 5.57 | **2.62×** |
+| S01 | 1 | upstream | 2 | 14.81, 16.52 | 15.66 | 1.00× |
+| S01 | 1 | effects | 2 | 5.16, 9.02 | 7.09 | **2.21×** |
+| H00 | 0 | upstream | 2 | 48.75, 53.47 | 51.11 | 1.00× |
+| H00 | 0 | effects | 2 | 55.61, 54.97 | 55.29 | 0.92× |
+| H00 | 1 | upstream | 2 | 71.87, 65.52 | 68.70 | 1.00× |
+| H00 | 1 | effects | 2 | 64.10, 72.16 | 68.13 | 1.01× |
+
+- **S01's speedup holds against the live model** (2.21–2.62×; replay gave 2.03–2.79×). Concurrent `claude -p` calls on one subscription are not serialized.
+- **H00's 3 s saving (replay 1.05–1.06×) is lost in live variance:** the same configuration varies by 4.7–8.1 s between runs, from the about 45 s drafting call. Two runs per configuration cannot resolve a 5% difference, which is why the replay is the measurement.
+
+**Model calls (counting shim, `runs/calls.jsonl`):**
+
+| Phase | Calls | Cache-write tokens | Output tokens | Model time s | Errors | Refused at cap |
+|---|---|---|---|---|---|---|
+| record | 72 | 309,626 | 34,235 | 257 | 0 | 3 |
+| live | 64 | 365,958 | 78,186 | 568 | 0 | 0 |
+| smoke | 3 | 10,957 | 236 | 3 | 0 | 0 |
+
+The 64 live calls are 8 S01 runs × 3 plus 8 H00 runs × 5, the expected count.
+
+**5. Mechanism bench with the upstream column** (`tools/bench_final.py --runs 5 --delay 1.0`, run 16:38–17:04; `results/bench/results.md`). 13 probes × 4 modes; all 52 lowered modules pass `jac check`. Each step sleeps 1.0 s. Correct = byte-equal to the first `seq` run.
+
+| Probe | seq | upstream | carries: speedup, correct | effects: speedup, correct | effects runtime guard |
+|---|---|---|---|---|---|
+| p1_declared_lie (declares `pure`, rewrites the ledger) | 2.06 s, 5/5 | 2.06 s, 5/5 | 1.96×, **0/5** | 1.00×, **5/5** | — |
+| p2_declared_write | 2.06, 5/5 | 2.06, 5/5 | 1.96×, **0/5** | 1.00×, 5/5 | — |
+| p3_undeclared_compute | 2.07, 5/5 | 2.06, 5/5 | 1.96×, **0/5** | 1.00×, 5/5 | — |
+| p4_undeclared_act | 2.06, 5/5 | 2.06, 5/5 | 1.96×, **0/5** | 1.00×, 5/5 | — |
+| p5_alias_paths (two carries, same path) | 2.06, 5/5 | 2.05, 5/5 | 1.97×, **0/5** | 1.00×, 5/5 | serialized |
+| p6_pure_code | 2.06, 5/5 | 2.06, 5/5 | 1.96×, 5/5 | **1.96×**, 5/5 | — |
+| p7_two_models | 2.07, 5/5 | 2.07, 5/5 | 1.96×, 5/5 | **1.96×**, 5/5 | — |
+| p8_undeclared_nowrite | 2.06, 5/5 | 2.07, 5/5 | 1.96×, **0/5** | 1.00×, 5/5 | — |
+| p10_distinct_paths | 2.05, 5/5 | 2.06, 5/5 | 1.97×, 5/5 | **1.96×**, 5/5 | parallel |
+| p11_war | 1.04, 5/5 | 1.04, 5/5 | 1.00×, 5/5 | 1.00×, 5/5 | — |
+| p13_three_models | 3.09, 5/5 | 3.09, 5/5 | 2.90×, 5/5 | **2.91×**, 5/5 | — |
+| p15_shell_disjoint | 2.09, 5/5 | 2.09, 5/5 | 1.96×, 5/5 | **1.96×**, 5/5 | parallel |
+| p16_shell_same_file | 1.07, 5/5 | 1.07, 5/5 | 1.01×, **0/5** | 1.00×, 5/5 | — |
+
+- **Totals:**
+  - carries is wrong in 35 of 65 runs: all of p1, p2, p3, p4, p5, p8 and p16;
+  - effects is correct in 65 of 65;
+  - upstream and seq are correct in 65 of 65 each.
+- **upstream equals seq in time on every probe** (within ±0.01 s). Upstream is Sigil's sequential lowering, and our `SIGIL_ILP=0` reproduces it.
+- **p1 (the declared lie) is now serialized and correct.** The 2026-11-30 report listed it as the one failure ("declared effects are trusted"). Since the declared≠code check, code inferred as writing overrides a false `pure` declaration.
+
+**6. Spawn probe** (`experiments/effects/spawn_probe.py --runs 20`, n=8, delay 0.3, lowered with our tree): 20 of 20 runs gave every worker its own sub-task, with no duplicate and none missing.
+
+**7. Tests on the final tree** (including the shuffle fix; each group its own process):
+
+| Group | Command | Result | Wall s |
+|---|---|---|---|
+| core | `jac test src/*.test.jac src/report_fix_tests.jac src/lowering_fix_tests.jac` | 4382 passed, 1 crashed (`lowering_fix_tests.jac`: "worker exited while running this item", the known crash, the same as the baseline on `8079269`) | 50 (49.45) |
+| AI | `jac test src/compiler/ai/*.test.jac` | 3684 passed | 39 (38.12) |
+| lowering_fix alone | `jac test src/lowering_fix_tests.jac` | 221 passed | 9 (8.72) |
+| compiler | `jac test src/compiler/mechanical/compiler.test.jac` | 161 passed | 7 (6.38) |
+
+These counts are identical to the phase-0 baseline (4382 + 1 crash, 3684, 221) plus the shuffle-fix test (161).
+
+### 2026-12-10: Final evaluation, phase 7: last re-runs (S11, S05s), final totals, FINAL_EVALUATION.md and the report updated (Vinay, with Claude Code)
+
+**Progress.** The re-run of S11 and S05s (task `bwswjeag6`, about 17:11–17:27; 200 runs) used the fixed harness and gave 0 misses.
+- **S11:** 0 errors.
+- **S05s:** errors only in `carries` (8 crashes).
+
+`replay.jsonl` now holds **1,240 runs** over 33 tasks, 310 per lowering. In total, 18 runs errored, all of them carries-only crashes, and 0 runs missed a recording. The 280 failed or replaced rows are kept in `runs/replay_superseded.jsonl`.
+
+**Results, S11 and S05s** (times in seconds; correct = byte-equal to the first `upstream` replay):
+
+| IR | Task | Config | Runs | Median | Min | Max | Speedup vs upstream | Ideal | Correct | Wrong runs |
+|---|---|---|---|---|---|---|---|---|---|---|
+| S11 | 0 | upstream | 5 | 5.326 | 5.323 | 5.335 | 1.00× | | 5/5 | |
+| S11 | 0 | seq | 5 | 5.329 | 5.317 | 5.333 | 1.00× | | 5/5 | |
+| S11 | 0 | carries | 5 | 5.328 | 5.327 | 5.333 | 1.00× | | 5/5 | |
+| S11 | 0 | effects | 5 | 5.327 | 5.320 | 5.346 | 1.00× | 1.00× | 5/5 | |
+| S11 | 1 | upstream | 5 | 4.578 | 4.568 | 4.584 | 1.00× | | 5/5 | |
+| S11 | 1 | seq | 5 | 4.583 | 4.574 | 4.587 | 1.00× | | 5/5 | |
+| S11 | 1 | carries | 5 | 4.588 | 4.578 | 4.592 | 1.00× | | 5/5 | |
+| S11 | 1 | effects | 5 | 4.583 | 4.569 | 4.589 | 1.00× | 1.00× | 5/5 | |
+| S05s | 0 | upstream | 20 | 0.545 | 0.519 | 0.566 | 1.00× | | 20/20 | |
+| S05s | 0 | seq | 20 | 0.537 | 0.516 | 0.552 | 1.01× | | 20/20 | |
+| S05s | 0 | carries | 20 | 0.347 | 0.340 | 0.367 | 1.57× | | **0/20** | 18 `audit.json`, 2 crashes (runs 4, 16) |
+| S05s | 0 | effects | 20 | 0.543 | 0.528 | 0.561 | 1.00× | | 20/20 | |
+| S05s | 1 | upstream | 20 | 0.534 | 0.516 | 0.562 | 1.00× | | 20/20 | |
+| S05s | 1 | seq | 20 | 0.534 | 0.525 | 0.545 | 1.00× | | 20/20 | |
+| S05s | 1 | carries | 20 | 0.360 | 0.336 | 0.379 | 1.48× | | **0/20** | 14 `audit.json`, 6 crashes (runs 0, 8, 9, 11, 17, 19) |
+| S05s | 1 | effects | 20 | 0.540 | 0.523 | 0.558 | 0.99× | | 20/20 | |
+
+S11, the linear control, is the same in all 4 lowerings (1.00×). So the stage machinery costs nothing when no stage is lowered.
+
+**Final totals** (`results/replay.md`, `results/summary.json`):
+
+| Lowering | Tasks | Runs | Correct | Tasks with ≥1 wrong run | Geo-mean speedup, all tasks | Geo-mean speedup, tasks with a model call in a stage |
+|---|---|---|---|---|---|---|
+| upstream | 33 | 310 | **310** | 0 | 1.00× | 1.00× |
+| seq | 33 | 310 | **310** | 0 | 1.00× (0.995) | 1.00× |
+| carries | 33 | 310 | **229** | 8 | 1.19× | 1.436× |
+| effects | 33 | 310 | **310** | 0 | 1.16× | 1.436× |
+
+- **Carries-only's 81 wrong runs:** S05 15, M1 13, S07 13, S05s 40.
+  - Without the stress variant it is wrong in 41 of the 100 runs of the conflicting tasks (S05, M1, S07 #1 and #2).
+  - Under stress it is wrong in 40 of 40.
+- **Its higher all-task geometric mean** (1.19× against 1.16×) comes only from S05s, where all its runs are wrong (1.48–1.57×).
+
+**Implementation (documents).**
+- **`project_docs/FINAL_EVALUATION.md`:** sections 5 (mechanism probes), 6 (replay correctness and speed, live, no regression) and 7 (limitations and findings, split into outside our code, our harness, and the method) are written; sections 1–4 were written earlier today.
+- **`project_docs/report/main.tex`:**
+  - The **abstract** is rewritten for the final evaluation: upstream as the baseline; Claude Code as the front end (12 IRs, about 62k tokens each); 21 of 26 conflicting pairs in upstream's advice; 41% of conflicting-task runs corrupted by carries-only; effects always correct; up to 2.79× replayed and 2.2–2.6× live; 0 of 83 tracer misses.
+  - The **contribution bullet** describing the evaluation is updated.
+  - **Worked example:** step 5 notes that its numbers (6.46 → 4.70 s, 1.37×) come from the earlier recording; the final recording gives 4.93 → 3.85 s, 1.28×. The positional-binding paragraph now says the target binds through the lowering's argument binding (`save_summary` is a write to `_outname(task, "out_file.out")`).
+  - **Evaluation is replaced** (Q1–Q5):
+    - Table 1: the four lowerings.
+    - Workload and method paragraphs.
+    - Figure 2: the 13 probes with an upstream baseline.
+    - Q2: front-end cost, parallelism census (13 stages, 29 of 103 steps, 28%), oracle scoring, constraints, unrealized hazards.
+    - Table 3: tracer (0 of 83).
+    - Table 4: race correctness, 8 tasks.
+    - Figure 5: achieved vs ideal on 12 model-stage tasks.
+    - Q5: live runs; test counts.
+  - **Limitations, Conclusion and acknowledgements** are updated.
+  - **Verification:** `cd project_docs/report && tectonic main.tex` wrote `main.pdf` (136.7 KiB, **6 pages**), with no overfull boxes and no undefined references. Pages 5 and 6 were checked as images.
+  - **One claim corrected after building:** "ideal to within 0.01×" became **0.02×**, because S07 #1 is 1.79× against 1.81×.
+
+**Decisions.**
+- Vinay's two older open questions are ticked where they were raised:
+  - Claude Code subscription vs the API: the Claude Code subscription.
+  - Which paper skills to compile: none; replaced by the synthetic skills plus hipaa.
+
+**Open questions**
+- [ ] The pre-registered oracles (`experiments/final_eval/skills/*/oracle.yaml`) were not reviewed by Vinay before the runs (raised 2026-12-10, phases 0–1). The evaluation used them as written.
+- [ ] Non-contiguous stage packing (S06): still a proposal step 3 follow-up, not done.
+
+**Progress against the proposal (final; replaces the 2026-12-07 table)**
+
+| Step | Status | Notes |
+|---|---|---|
+| 1. Infer effects statically | **Done** | Python, shell and built-ins. Declarations are checked against the code (M1, p1 serialized). Tracer: 0 of 83 missed. |
+| 2. Add effect edges | **Done** | Carry RAW/WAR/WAW, effect conflicts, runtime alias guards (20 guard decisions in replays, all correct). |
+| 3. Schedule into stages | **Done (contiguous packing)** | 13 stages in the 13 authored IRs, 28% of steps. Non-contiguous packing is not done (S06). |
+| 4. Lower to Jac | **Done for ILP stages** | flow/wait, full step bodies, shuffle; the guard's fallback is never shuffled (fix 2026-12-10). The data-parallel map is not done. |
+| 5. Validate and measure | **Done** | Against upstream `c62f8b4`: 1,240 replayed runs (effects 310/310 correct; carries 229/310), 65 probe runs, 16 live runs, tracer, oracle scoring. `FINAL_EVALUATION.md` and the report are updated. |
 
 ## Files touched so far
 
@@ -844,3 +1599,5 @@ Works through the plan agreed on 2026-12-07. Nothing committed yet.
 | Shell effects (2026-12-07) | `src/compiler/mechanical/shell_effects.jac`, `shell_effects.test.jac`, `effects.jac`, `effects.test.jac`, `concurrency.test.jac`, `src/contracts/agir-standard.md`, `experiments/effects/bench.py` |
 | SPAWN probe (2026-12-07) | `experiments/effects/spawn_probe.py`, `spawn_probe_results.json`, `spawn_probe_results_n32.json` |
 | Evaluation run (2026-11-30) | `experiments/effects/census.jac`, `census_report.py`, `trace_effects.py`, `replay_runner.jac`, `replay_eval.py`, `call_summary.py`, `census.md`, `census_raw.jsonl`, `trace.md`, `trace.json`, `replay_results.md`, `replay_results.json`, `eval_runs/` |
+| Final evaluation (2026-12-10) | `experiments/final_eval/` (skills, oracles, tasks, `author_prompt.md`, `authoring/`, `irs/`, `irs_stripped/`, `lowered/`, `runs/`, `results/`, `validate_ir.jac`, `run_eval.py`, `make_tables.py`, `tools/census.jac`, `census_upstream.jac`, `bench_final.py`, `claude-count.sh`, `record_author.py`, `summarize_calls.py`, `finish_pipeline.sh`), `project_docs/FINAL_EVALUATION.md`, `project_docs/report/main.tex`, `main.pdf`, `.gitignore` |
+| Final-evaluation fixes (2026-12-10) | `src/compiler/mechanical/compiler.jac` (guard fallback not shuffled), `compiler.test.jac`, `assets/osp_runtime.py.txt`, `experiments/effects/trace_effects.py` (pseudo-files, JSON retry), `experiments/effects/replay_runner.jac` (name-resolving unpickler), `experiments/effects/spawn_probe_results.json` (re-run) |

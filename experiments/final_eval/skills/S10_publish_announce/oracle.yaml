@@ -1,0 +1,12 @@
+id: S10
+group: ordering
+pattern: the skill prescribes "save the report, then announce"; the announce step reads nothing the save writes
+independent_pairs: []
+true_conflicts: []
+ordering_requirements: [[3, 4]]             # step 3 must finish before step 4 starts
+expected:
+  upstream: sequential, order kept
+  carries: parallel -> ORDER VIOLATED in some runs (no data or file dependence)
+  effects: likely parallel too -> ORDER VIOLATED: concurrency.jac does not read `constraints:` and the files differ.
+           Kept only if the author makes step 4 read something step 3 produces.
+hazard: a prescribed order with no data or resource dependence (a known limitation, pre-registered)

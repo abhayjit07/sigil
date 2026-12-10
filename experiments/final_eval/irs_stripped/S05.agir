@@ -1,0 +1,224 @@
+---
+name: dataset_audit_log
+description: Audit a CSV dataset and record the findings in a JSON audit log. Use when the user asks to audit, fingerprint or profile a CSV file.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge: {}
+
+tools:
+  find_dataset_file:
+    sig: "(task) -> str"
+    doc: "Return the first .csv filename named in the request (the dataset to audit); fall back to the first other filename, never audit.json."
+    traces_to: [R2]
+    body: |
+      def find_dataset_file(task: str) -> str:
+          import re
+          text = task or ""
+          m = re.search(r'([^\s\'"`]+\.csv)\b', text, flags=re.I)
+          if m:
+              return m.group(1)
+          for cand in re.findall(r'([^\s\'"`]+\.[A-Za-z0-9]+)\b', text):
+              if cand.lower() != "audit.json":
+                  return cand
+          return ""
+  audit_log_file:
+    sig: "(task) -> str"
+    doc: "The audit log is always audit.json."
+    traces_to: [R1]
+    body: |
+      def audit_log_file(task: str) -> str:
+          return "audit.json"
+  record_sha256:
+    sig: "(dataset_path, audit_path) -> str"
+    surface: ACT·artifact
+    doc: "Fingerprint: SHA-256 hex digest of the dataset file, recorded under 'sha256'. Updates the audit log on its own: load audit.json (or {} if absent), add the key, write back with sorted keys and indent 2."
+    traces_to: [R1, R2]
+    body: |
+      def record_sha256(dataset_path: str, audit_path: str) -> str:
+          import hashlib, json, os
+          h = hashlib.sha256()
+          with open(dataset_path, "rb") as f:
+              for chunk in iter(lambda: f.read(65536), b""):
+                  h.update(chunk)
+          digest = h.hexdigest()
+          log = {}
+          if os.path.exists(audit_path):
+              with open(audit_path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              log = json.loads(txt) if txt.strip() else {}
+          log["sha256"] = digest
+          with open(audit_path, "w", encoding="utf-8") as f:
+              json.dump(log, f, sort_keys=True, indent=2)
+          return digest
+  record_rows:
+    sig: "(dataset_path, audit_path) -> int"
+    surface: ACT·artifact
+    doc: "Row count: number of data rows (not the header), recorded under 'rows'. Updates the audit log on its own: load audit.json (or {} if absent), add the key, write back with sorted keys and indent 2."
+    traces_to: [R1, R3]
+    body: |
+      def record_rows(dataset_path: str, audit_path: str) -> int:
+          import csv, json, os
+          with open(dataset_path, "r", encoding="utf-8", newline="") as f:
+              all_rows = [r for r in csv.reader(f) if r]
+          count = max(len(all_rows) - 1, 0)
+          log = {}
+          if os.path.exists(audit_path):
+              with open(audit_path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              log = json.loads(txt) if txt.strip() else {}
+          log["rows"] = count
+          with open(audit_path, "w", encoding="utf-8") as f:
+              json.dump(log, f, sort_keys=True, indent=2)
+          return count
+  record_columns:
+    sig: "(dataset_path, audit_path) -> str"
+    surface: ACT·artifact
+    doc: "Columns: the header's column names, in order, recorded under 'columns'. Updates the audit log on its own: load audit.json (or {} if absent), add the key, write back with sorted keys and indent 2."
+    traces_to: [R1, R4]
+    body: |
+      def record_columns(dataset_path: str, audit_path: str) -> str:
+          import csv, json, os
+          with open(dataset_path, "r", encoding="utf-8", newline="") as f:
+              header = next((r for r in csv.reader(f) if r), [])
+          log = {}
+          if os.path.exists(audit_path):
+              with open(audit_path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              log = json.loads(txt) if txt.strip() else {}
+          log["columns"] = list(header)
+          with open(audit_path, "w", encoding="utf-8") as f:
+              json.dump(log, f, sort_keys=True, indent=2)
+          return json.dumps(list(header))
+  record_empty_cells:
+    sig: "(dataset_path, audit_path) -> str"
+    surface: ACT·artifact
+    doc: "Empty cells: for each column, the count of empty cells in the data rows, recorded as 'empty_cells': {column: count}. Updates the audit log on its own: load audit.json (or {} if absent), add the key, write back with sorted keys and indent 2."
+    traces_to: [R1, R5]
+    body: |
+      def record_empty_cells(dataset_path: str, audit_path: str) -> str:
+          import csv, json, os
+          with open(dataset_path, "r", encoding="utf-8", newline="") as f:
+              rows = [r for r in csv.reader(f) if r]
+          header = rows[0] if rows else []
+          counts = {c: 0 for c in header}
+          for r in rows[1:]:
+              for i, c in enumerate(header):
+                  cell = r[i] if i < len(r) else ""
+                  if cell.strip() == "":
+                      counts[c] += 1
+          log = {}
+          if os.path.exists(audit_path):
+              with open(audit_path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              log = json.loads(txt) if txt.strip() else {}
+          log["empty_cells"] = counts
+          with open(audit_path, "w", encoding="utf-8") as f:
+              json.dump(log, f, sort_keys=True, indent=2)
+          return json.dumps(counts, sort_keys=True)
+  audit_keys:
+    sig: "(audit_path) -> str"
+    surface: OBSERVE
+    doc: "Report the keys audit.json now holds, one per line in sorted order."
+    traces_to: [R6]
+    body: |
+      def audit_keys(audit_path: str) -> str:
+          import json, os
+          if not os.path.exists(audit_path):
+              return ""
+          with open(audit_path, "r", encoding="utf-8") as f:
+              txt = f.read()
+          log = json.loads(txt) if txt.strip() else {}
+          return "\n".join(sorted(log.keys()))
+
+walker:
+  name: DatasetAuditLog
+  carries:
+    task:             { type: str, role: input }
+    dataset_path:     { type: str, produced_by: locate_dataset }
+    audit_path:       { type: str, produced_by: locate_audit_log }
+    sha256_digest:    { type: str, produced_by: fingerprint }
+    row_count:        { type: int, produced_by: count_rows }
+    column_names:     { type: str, produced_by: record_header }
+    empty_cell_counts: { type: str, produced_by: count_empty_cells }
+    audit_log_keys:   { type: str, produced_by: report_keys }
+
+nodes:
+  - id: locate_dataset
+    type: COMPUTE
+    op: find_dataset_file
+    tool: find_dataset_file
+    reads: [task]
+    writes: [dataset_path]
+    doc: "Resolve the dataset file named in the request."
+    traces_to: [R2]
+  - id: locate_audit_log
+    type: COMPUTE
+    op: audit_log_file
+    tool: audit_log_file
+    reads: [task]
+    writes: [audit_path]
+    doc: "The audit log is audit.json, a JSON object."
+    traces_to: [R1]
+  - id: fingerprint
+    type: ACT
+    op: record_sha256
+    tool: record_sha256
+    surface: artifact
+    reads: [dataset_path, audit_path]
+    writes: [sha256_digest]
+    doc: "Compute the SHA-256 hex digest of the dataset and record it under sha256 (load audit.json or {}, add key, write back sorted, indent 2)."
+    traces_to: [R1, R2]
+  - id: count_rows
+    type: ACT
+    op: record_rows
+    tool: record_rows
+    surface: artifact
+    reads: [dataset_path, audit_path]
+    writes: [row_count]
+    doc: "Count the data rows (not the header) and record the count under rows (load audit.json or {}, add key, write back sorted, indent 2)."
+    traces_to: [R1, R3]
+  - id: record_header
+    type: ACT
+    op: record_columns
+    tool: record_columns
+    surface: artifact
+    reads: [dataset_path, audit_path]
+    writes: [column_names]
+    doc: "Record the header's column names, in order, under columns (load audit.json or {}, add key, write back sorted, indent 2)."
+    traces_to: [R1, R4]
+  - id: count_empty_cells
+    type: ACT
+    op: record_empty_cells
+    tool: record_empty_cells
+    surface: artifact
+    reads: [dataset_path, audit_path]
+    writes: [empty_cell_counts]
+    doc: "For each column count the empty cells and record them as empty_cells {column: count} (load audit.json or {}, add key, write back sorted, indent 2)."
+    traces_to: [R1, R5]
+  - id: report_keys
+    type: OBSERVE
+    op: audit_keys
+    tool: audit_keys
+    reads: [audit_path]
+    writes: [audit_log_keys]
+    doc: "Report the keys audit.json now holds."
+    traces_to: [R6]
+  - id: done
+    type: RETURN
+    traces_to: [R6]
+
+edges:
+  - {from: locate_dataset,    to: locate_audit_log,  modality: mandatory}
+  - {from: locate_audit_log,  to: fingerprint,       modality: mandatory}
+  - {from: fingerprint,       to: count_rows,        modality: mandatory}
+  - {from: count_rows,        to: record_header,     modality: mandatory}
+  - {from: record_header,     to: count_empty_cells, modality: mandatory}
+  - {from: count_empty_cells, to: report_keys,       modality: mandatory}
+  - {from: report_keys,       to: done,              modality: mandatory}
+
+constraints:
+  - {id: report_after_updates, kind: require_before, before: count_empty_cells, after: report_keys, traces_to: [R6]}

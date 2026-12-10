@@ -1,0 +1,12 @@
+{
+ "id": "S11",
+ "subagent_tokens": 60400,
+ "tool_uses": 5,
+ "duration_ms": 45800,
+ "validation_runs": 1,
+ "final": "VALID",
+ "findings_left": 0,
+ "notes": "I put the severity-to-response-time mapping in a pure code tool rather than leaving it to the model's draft, so the reply states the exact time the skill gives for each severity.",
+ "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+ "ir_sha256": "f12448a63e084b62dbd08d6eebc0db9fc6d59192f44f0dea748d046491ea5be3"
+}

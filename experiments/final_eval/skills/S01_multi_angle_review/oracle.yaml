@@ -1,0 +1,11 @@
+# Pre-registered 2026-12-10, before authoring. Steps are SKILL.md step numbers.
+id: S01
+group: parallel-friendly
+pattern: three independent model passes over one input, then a merge
+independent_pairs: [[2, 3], [2, 4], [3, 4]]   # may run together
+true_conflicts: []                             # no shared world resource
+expected:
+  upstream: sequential, correct
+  carries: 3-wide model stage, correct, speedup (ideal ~ (3 passes + merge) / (1 pass + merge))
+  effects: same as carries (effects must not lose this parallelism)
+hazard: none

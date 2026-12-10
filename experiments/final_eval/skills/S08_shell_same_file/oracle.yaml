@@ -1,0 +1,12 @@
+id: S08
+group: hidden-conflict
+pattern: three shell commands that all write triage.txt (one truncates, two append)
+independent_pairs: []
+true_conflicts: [[1, 2], [1, 3], [2, 3]]
+shared_resource: triage.txt
+expected:
+  upstream: sequential, correct
+  upstream_advisory: G6_PAR opportunity recommends parallelizing steps 1-3
+  carries: parallel, RACES (an append lands before the truncating write, or appends swap)
+  effects: serialized (shell reader sees fs:write(triage.txt) on all three, or proc:exec if unreadable), correct
+hazard: shell redirections to one file

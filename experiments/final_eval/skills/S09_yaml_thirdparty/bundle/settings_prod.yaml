@@ -1,0 +1,10 @@
+app:
+  name: field-inspector
+  port: 443
+  debug: false
+database:
+  host: db-prod.internal
+  pool: 40
+  replicas: [db-ro-1.internal, db-ro-2.internal]
+features:
+  - offline_mode

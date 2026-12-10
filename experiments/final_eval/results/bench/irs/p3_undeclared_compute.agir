@@ -1,0 +1,46 @@
+---
+name: p3_undeclared_compute
+description: undeclared code rewrites one ledger, writes carries
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P3UndeclaredComputeAgent
+  carries:
+    task: { type: str, role: input }
+    a_out: { type: str, produced_by: step_a }
+    b_out: { type: str, produced_by: step_b }
+nodes:
+  - { id: step_a, type: COMPUTE, owner: code, reads: [task], writes: [a_out] }
+  - { id: step_b, type: COMPUTE, owner: code, reads: [task], writes: [b_out] }
+  - { id: done, type: RETURN, owner: code, reads: [a_out, b_out], writes: [] }
+edges:
+  - { from: step_a, to: step_b }
+  - { from: step_b, to: done }
+tools:
+  tool_a:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [step_a]
+    body: |
+      import json, os, time
+      _p = '{DATA}/ledger.json'
+      _d = json.load(open(_p)) if os.path.exists(_p) else {}
+      time.sleep({DELAY})
+      _d['A'] = 'A'
+      json.dump(_d, open(_p, 'w'), sort_keys=True)
+      return 'A-done'
+  tool_b:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [step_b]
+    body: |
+      import json, os, time
+      _p = '{DATA}/ledger.json'
+      _d = json.load(open(_p)) if os.path.exists(_p) else {}
+      time.sleep({DELAY})
+      _d['B'] = 'B'
+      json.dump(_d, open(_p, 'w'), sort_keys=True)
+      return 'B-done'

@@ -1,0 +1,62 @@
+---
+name: p10_distinct_paths
+description: two carries hold DIFFERENT ledger paths
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P10DistinctPathsAgent
+  carries:
+    task: { type: str, role: input }
+    ledger_a: { type: str, produced_by: pick_a }
+    ledger_b: { type: str, produced_by: pick_b }
+nodes:
+  - { id: pick_a, type: COMPUTE, owner: code, reads: [task], writes: [ledger_a] }
+  - { id: pick_b, type: COMPUTE, owner: code, reads: [task], writes: [ledger_b] }
+  - { id: save_a, type: COMPUTE, owner: code, reads: [ledger_a], writes: [] }
+  - { id: save_b, type: COMPUTE, owner: code, reads: [ledger_b], writes: [] }
+  - { id: done, type: RETURN, owner: code, reads: [ledger_a, ledger_b], writes: [] }
+edges:
+  - { from: pick_a, to: pick_b }
+  - { from: pick_b, to: save_a }
+  - { from: save_a, to: save_b }
+  - { from: save_b, to: done }
+tools:
+  pick_a_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [pick_a]
+    body: |
+      return '{DATA}/ledger.json'
+  pick_b_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [pick_b]
+    body: |
+      return '{DATA}/ledger2.json'
+  save_a_fn:
+    sig: "(ledger: str) -> str"
+    surface: COMPUTE
+    serves: [save_a]
+    body: |
+      import json, os, time
+      _p = ledger
+      _d = json.load(open(_p)) if os.path.exists(_p) else {}
+      time.sleep({DELAY})
+      _d['A'] = 'A'
+      json.dump(_d, open(_p, 'w'), sort_keys=True)
+      return 'A-done'
+  save_b_fn:
+    sig: "(ledger: str) -> str"
+    surface: COMPUTE
+    serves: [save_b]
+    body: |
+      import json, os, time
+      _p = ledger
+      _d = json.load(open(_p)) if os.path.exists(_p) else {}
+      time.sleep({DELAY})
+      _d['B'] = 'B'
+      json.dump(_d, open(_p, 'w'), sort_keys=True)
+      return 'B-done'

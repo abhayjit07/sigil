@@ -1,0 +1,10 @@
+id: S09
+group: precision-cost
+pattern: a PyYAML step (library outside the modelled list) next to an independent write of another file
+independent_pairs: [[1, 2]]
+true_conflicts: []
+expected:
+  upstream: sequential, correct
+  carries: parallel, correct
+  effects: serialized (PyYAML code is unknown -> top), correct; lost parallelism is the cost of soundness
+hazard: none; measures conservatism

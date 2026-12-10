@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Bundle the config from settings.yaml",
+  "Bundle the config from settings_prod.yaml"
+ ]
+}

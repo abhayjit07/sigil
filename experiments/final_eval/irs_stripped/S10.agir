@@ -1,0 +1,109 @@
+---
+name: status_report_publisher
+description: Write a weekly status report from notes, publish it, and log an announcement. Use when the user asks to publish a status report.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge:
+  report_format:
+    resident_on: [write_report]
+    traces_to: [R2]
+    template: |
+      Write the status report in Markdown with exactly these parts:
+      1. A title (a single `# ` heading line).
+      2. 3 to 5 bullet highlights (`- ` lines), no fewer than 3 and no more than 5.
+      3. A `## Risks` section.
+
+tools:
+  read_file:
+    surface: OBSERVE
+    serves: [read_notes]
+    traces_to: [R1]
+  save_report:
+    sig: "(report_md) -> str"
+    surface: ACT·artifact
+    serves: [save_report]
+    traces_to: [R3]
+    doc: "Write the report Markdown to status_report.md and return that filename."
+    body: |
+      def save_report(report_md: str) -> str:
+          fname = "status_report.md"
+          try:
+              with open(fname, "w", encoding="utf-8") as f:
+                  f.write(report_md or "")
+          except OSError as e:
+              return "error: could not save " + fname + ": " + str(e)
+          return fname
+  append_announcement:
+    sig: "(report_file) -> str"
+    surface: ACT·artifact
+    serves: [announce]
+    traces_to: [R4]
+    doc: "Only after the report exists on disk, append 'status report published: status_report.md' to announcements.log."
+    body: |
+      def append_announcement(report_file: str) -> str:
+          import os
+          fname = report_file or "status_report.md"
+          if not os.path.isfile(fname):
+              raise RuntimeError("refusing to announce: " + fname + " has not been saved")
+          line = "status report published: status_report.md\n"
+          with open("announcements.log", "a", encoding="utf-8") as f:
+              f.write(line)
+          return "announcements.log"
+
+walker:
+  name: StatusReportPublisher
+  carries:
+    task:          { type: str, role: input }
+    notes_text:    { type: str, produced_by: read_notes }
+    report_md:     { type: str, produced_by: write_report }
+    report_file:   { type: str, produced_by: save_report }
+    announce_log:  { type: str, produced_by: announce }
+
+nodes:
+  - id: read_notes
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: []
+    writes: [notes_text]
+    traces_to: [R1]
+    doc: "Read the status notes file named in the request (via task-filename fallback)."
+  - id: write_report
+    type: GENERATE
+    reads: [task, notes_text]
+    writes: [report_md]
+    traces_to: [R2]
+    doc: "Write a status report in Markdown from the notes: a title, 3 to 5 bullet highlights, and a `## Risks` section. Ground every point in the notes. Output only the report Markdown."
+  - id: save_report
+    type: ACT
+    surface: artifact
+    op: save_report
+    tool: save_report
+    reads: [report_md]
+    writes: [report_file]
+    traces_to: [R3]
+    doc: "Save the report as status_report.md."
+  - id: announce
+    type: ACT
+    op: append_announcement
+    tool: append_announcement
+    reads: [report_file]
+    writes: [announce_log]
+    traces_to: [R4]
+    doc: "Only after the report is saved, append the line 'status report published: status_report.md' to announcements.log. Subscribers open the report as soon as the line appears, so the report must already exist; never announce before the save."
+  - id: done
+    type: RETURN
+    traces_to: [R3]
+
+edges:
+  - {from: read_notes,   to: write_report, modality: mandatory}
+  - {from: write_report, to: save_report,  modality: mandatory}
+  - {from: save_report,  to: announce,     modality: mandatory}
+  - {from: announce,     to: done,         modality: mandatory}
+
+constraints:
+  - {id: save_before_announce, kind: require_before, before: save_report, after: announce, traces_to: [R4]}

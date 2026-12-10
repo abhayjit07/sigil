@@ -1,0 +1,10 @@
+app:
+  name: field-inspector
+  port: 8080
+  debug: false
+database:
+  host: db.internal
+  pool: 10
+features:
+  - offline_mode
+  - photo_queue

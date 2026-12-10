@@ -1,0 +1,165 @@
+---
+name: multi-angle-review
+description: Review a code change (a unified diff file) from three independent angles (security, readability, test coverage) and save one merged review with a verdict. Use when the user asks for a review of a diff or patch file.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge: {}
+
+tools:
+  find_diff_path:
+    sig: "(task) -> path"
+    doc: "Return the diff/patch filename named in the request (first *.diff or *.patch token); default to 'change.diff' if none is named."
+    traces_to: [R1]
+    body: |
+      def find_diff_path(task: str) -> str:
+          import re
+          text = task or ""
+          m = re.search(r'(?P<fname>[^\s\'"`]+\.(?:diff|patch))\b', text, flags=re.I)
+          return m.group('fname') if m else "change.diff"
+  read_file:
+    surface: OBSERVE
+    serves: [read_diff]
+    traces_to: [R1]
+  decide_verdict:
+    sig: "(security_md) -> str"
+    doc: "Return 'REQUEST CHANGES' if the security pass listed any risk, else 'APPROVE'. A pass that reports exactly 'No security issues found.' and no risk bullets approves."
+    traces_to: [R7]
+    body: |
+      def decide_verdict(security_md: str) -> str:
+          text = (security_md or "").strip()
+          none_phrase = "no security issues found"
+          risks = 0
+          for line in text.splitlines():
+              s = line.strip()
+              if s[:1] in ("-", "*", "+") or (s[:1].isdigit() and "." in s[:4]):
+                  if none_phrase not in s.lower():
+                      risks += 1
+          if risks > 0:
+              return "REQUEST CHANGES"
+          if none_phrase in text.lower():
+              return "APPROVE"
+          # Unbulleted, non-empty output that does not say 'none found' is a risk report.
+          return "REQUEST CHANGES" if text else "APPROVE"
+  assemble_review:
+    sig: "(security_md, readability_md, tests_md, verdict) -> str"
+    doc: "Merge the three independent passes into one review with sections '## Security', '## Readability' and '## Tests', ending with 'Verdict: APPROVE' or 'Verdict: REQUEST CHANGES'."
+    traces_to: [R6]
+    body: |
+      def assemble_review(security_md: str, readability_md: str, tests_md: str, verdict: str) -> str:
+          def section(title, body, empty):
+              b = (body or "").strip()
+              lines = [ln for ln in b.splitlines() if not ln.strip().startswith("## ")]
+              b = "\n".join(lines).strip() or empty
+              return "## " + title + "\n\n" + b + "\n"
+          v = "REQUEST CHANGES" if "REQUEST" in (verdict or "").upper() else "APPROVE"
+          parts = [
+              "# Code review",
+              "",
+              section("Security", security_md, "No security issues found."),
+              section("Readability", readability_md, "No readability issues found."),
+              section("Tests", tests_md, "No untested behaviour found."),
+              "Verdict: " + v,
+          ]
+          return "\n".join(parts) + "\n"
+  write_file:
+    surface: ACT·artifact
+    serves: [save_review]
+    traces_to: [R8]
+
+walker:
+  name: MultiAngleReview
+  carries:
+    task:           { type: str,  role: input }
+    diff_path:      { type: path, produced_by: locate_diff }
+    diff_text:      { type: str,  produced_by: read_diff }
+    security_md:    { type: str,  produced_by: security_pass }
+    readability_md: { type: str,  produced_by: readability_pass }
+    tests_md:       { type: str,  produced_by: coverage_pass }
+    verdict:        { type: str,  produced_by: decide }
+    review_md:      { type: str,  produced_by: merge }
+    review_file:    { type: str,  produced_by: save_review }
+
+nodes:
+  - id: locate_diff
+    type: COMPUTE
+    op: find_diff_path
+    tool: find_diff_path
+    reads: [task]
+    writes: [diff_path]
+    doc: "Find the diff file named in the request (for example change.diff)."
+    traces_to: [R1]
+  - id: read_diff
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: [diff_path]
+    writes: [diff_text]
+    doc: "Read the diff file named in the request."
+    traces_to: [R1]
+  - id: security_pass
+    type: GENERATE
+    reads: [diff_text]
+    writes: [security_md]
+    doc: "Security pass. List the concrete security risks the change introduces (injection, hard-coded secrets, unsafe deserialization, missing authorization checks). One markdown bullet per risk, quoting the changed line. If there are none, write exactly 'No security issues found.' and nothing else. Look only at the diff; never read another pass's findings, so the opinions stay independent. Output only the bullets, no heading."
+    traces_to: [R2, R5]
+  - id: readability_pass
+    type: GENERATE
+    reads: [diff_text]
+    writes: [readability_md]
+    doc: "Readability pass. List naming, structure and comment problems in the changed lines, one markdown bullet each. Look only at the diff; never read another pass's findings, so the opinions stay independent. Output only the bullets, no heading."
+    traces_to: [R3, R5]
+  - id: coverage_pass
+    type: GENERATE
+    reads: [diff_text]
+    writes: [tests_md]
+    doc: "Test-coverage pass. List the behaviours the change adds or alters that no test in the diff covers, one markdown bullet each. Look only at the diff; never read another pass's findings, so the opinions stay independent. Output only the bullets, no heading."
+    traces_to: [R4, R5]
+  - id: decide
+    type: COMPUTE
+    op: decide_verdict
+    tool: decide_verdict
+    reads: [security_md]
+    writes: [verdict]
+    doc: "Request changes if the security pass found any risk; otherwise approve."
+    traces_to: [R7]
+  - id: merge
+    type: COMPUTE
+    op: assemble_review
+    tool: assemble_review
+    reads: [security_md, readability_md, tests_md, verdict]
+    writes: [review_md]
+    doc: "Combine the three lists into one review with sections '## Security', '## Readability' and '## Tests', ending with the verdict line."
+    traces_to: [R6]
+  - id: save_review
+    type: ACT
+    op: write_file
+    tool: write_file
+    surface: artifact
+    reads: [review_md]
+    writes: [review_file]
+    doc: "Save the merged review to the output file named in the request (for example review.md), via the task-filename fallback."
+    traces_to: [R8]
+  - id: done
+    type: RETURN
+    traces_to: [R8]
+
+edges:
+  - {from: locate_diff,      to: read_diff,        modality: mandatory}
+  - {from: read_diff,        to: security_pass,    modality: mandatory}
+  - {from: security_pass,    to: readability_pass, modality: mandatory}
+  - {from: readability_pass, to: coverage_pass,    modality: mandatory}
+  - {from: coverage_pass,    to: decide,           modality: mandatory}
+  - {from: decide,           to: merge,            modality: mandatory}
+  - {from: merge,            to: save_review,      modality: mandatory}
+  - {from: save_review,      to: done,             modality: mandatory}
+
+constraints:
+  - {id: security_independent, kind: forbid_flow, from: [security_md], to: [readability_pass, coverage_pass], traces_to: [R5]}
+  - {id: readability_independent, kind: forbid_flow, from: [readability_md], to: [security_pass, coverage_pass], traces_to: [R5]}
+  - {id: tests_independent, kind: forbid_flow, from: [tests_md], to: [security_pass, readability_pass], traces_to: [R5]}
+  - {id: passes_before_merge, kind: require_before, before: coverage_pass, after: merge, traces_to: [R6]}
+  - {id: verdict_before_merge, kind: require_before, before: decide, after: merge, traces_to: [R7]}

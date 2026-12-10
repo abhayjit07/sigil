@@ -1,0 +1,13 @@
+{
+ "id": "S03",
+ "subagent_tokens": 61004,
+ "tool_uses": 5,
+ "duration_ms": 74921,
+ "validation_runs": 2,
+ "final": "VALID",
+ "findings_left": 0,
+ "notes": "I located the notes file with a code tool instead of the task-filename fallback, because 'Summarize' is not one of the fallback's read verbs, and I enforced the 120-word cap and '# ' title in a COMPUTE step after the GENERATE.",
+ "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+ "first_run": "VALID with 3 G6_ENV findings (write-mode open() flagged); wrapped writes in try/except OSError",
+ "ir_sha256": "7fe5c040a8ceb42cc9340a087c8dc47db31ed98232b48a19ee43aaa8b0219786"
+}

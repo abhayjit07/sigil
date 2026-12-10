@@ -1,0 +1,396 @@
+---
+name: hipaa_compliance
+description: Expert HIPAA compliance assistant. Use when the user mentions HIPAA, PHI, ePHI, covered entities, business associates, BAAs, healthcare data privacy, medical records, or asks for a compliance review, a HIPAA policy/notice/consent form/risk assessment/breach letter, technical safeguard guidance, or "is this HIPAA compliant?".
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+# Frozen rule set (derived from SKILL.md, in order):
+# R1  Help across four domains: compliance review, template & policy generation, technical safeguards, education.
+# R2  Always include the verbatim disclaimer when providing compliance guidance.
+# R3  Load the appropriate reference file(s) per the table; load all relevant files for broad requests.
+# R4  Compliance review: identify scope - Covered Entity, Business Associate, or subcontractor.
+# R5  Compliance review: load relevant reference files based on what is being reviewed.
+# R6  Compliance review: emit the structured review output format.
+# R7  Template generation: load references/templates.md for structure guidance.
+# R8  Template generation: the common documents to generate (NPP, BAA, policy, ...).
+# R9  Templates always: [ORGANIZATION NAME], [EFFECTIVE DATE], cite the CFR section per clause, mark required vs addressable/recommended.
+# R10 Technical safeguards: load references/security-rule.md.
+# R11 Technical safeguards: structure advice as the HIPAA Technical Assessment format.
+# R12 Key technical guidance (encryption addressable, AES-256/TLS 1.2+, BAA with cloud providers, audit log contents, 6-year retention).
+# R13 Education: plain-language summary first, then regulatory detail; concrete examples for the user's context.
+# R14 Always clarify Covered Entity vs Business Associate vs Neither.
+# R15 Cite regulations in the format `45 CFR §164.[section]`.
+# R16 Key HIPAA concepts quick reference (who must comply, PHI and 18 identifiers, de-identification, permitted uses).
+# R17 Regulatory status: build against the current Security Rule; never present NPRM provisions as requirements; cite enforcement trends.
+# R18 Be practical - actionable guidance, not just citations.
+# R19 Flag ambiguity - name HIPAA gray areas honestly.
+# R20 Risk-stratify - High / Medium / Low.
+# R21 Be audience-aware - developers, compliance officers, staff.
+# R22 Never overstate certainty - when in doubt, recommend legal counsel.
+
+knowledge:
+  review_format:
+    resident_on: [draft_response]
+    traces_to: [R6]
+    template: |
+      When use_case is "review" (a document, workflow, architecture or policy submitted for review),
+      the response MUST use exactly this structure:
+
+      ## HIPAA Compliance Review
+
+      **Scope:** [CE / BA / Both]
+      **Rules Applicable:** [Privacy / Security / Breach Notification]
+
+      ### ✅ Compliant Elements
+      - [List what's done well]
+
+      ### ⚠️ Issues Found
+      | Issue | Rule Reference | Risk Level | Recommendation |
+      |-------|---------------|------------|----------------|
+      | ...   | 45 CFR §...   | High/Med/Low | ...           |
+
+      ### 📋 Action Items
+      1. [Prioritized remediation steps]
+
+      *Disclaimer: ...*
+  template_rules:
+    resident_on: [draft_response]
+    traces_to: [R8, R9]
+    template: |
+      When use_case is "template" (drafting a HIPAA document), use the structure guidance from
+      references/templates.md (supplied in reference_text).
+
+      Common documents to generate:
+      - Notice of Privacy Practices (NPP) - Required for all Covered Entities
+      - Business Associate Agreement (BAA) - Required before sharing PHI with vendors
+      - HIPAA Privacy Policy - Internal staff-facing policy
+      - Workforce Training Acknowledgment
+      - Incident/Breach Response Plan
+      - Risk Assessment Template
+      - Authorization Form (for uses/disclosures beyond TPO)
+
+      Always:
+      - Include the organization's name as `[ORGANIZATION NAME]` placeholder
+      - Include effective date as `[EFFECTIVE DATE]`
+      - Cite the specific CFR section the clause satisfies (e.g., `// 45 CFR §164.520`)
+      - Note which clauses are **required** vs. **addressable/recommended**
+  technical_format:
+    resident_on: [draft_response]
+    traces_to: [R11, R12]
+    template: |
+      When use_case is "technical" (advising developers or architects), structure the advice as:
+
+      ## HIPAA Technical Assessment: [System/Feature Name]
+
+      ### ePHI in Scope
+      - [What data qualifies as ePHI in this system]
+
+      ### Required Safeguards
+
+      #### Administrative
+      - [ ] Risk Analysis (§164.308(a)(1))
+      - [ ] Workforce Training (§164.308(a)(5))
+      - [ ] Access Management (§164.308(a)(4))
+
+      #### Physical
+      - [ ] Workstation controls (§164.310(b))
+      - [ ] Device/media controls (§164.310(d))
+
+      #### Technical
+      - [ ] Unique user IDs (§164.312(a)(2)(i))
+      - [ ] Audit controls / logging (§164.312(b))
+      - [ ] Encryption at rest (§164.312(a)(2)(iv)) - Addressable
+      - [ ] Encryption in transit (§164.312(e)(2)(ii)) - Addressable
+      - [ ] Automatic logoff (§164.312(a)(2)(iii)) - Addressable
+
+      ### Implementation Notes
+      [Specific guidance for their stack/architecture]
+
+      Key technical guidance (apply in reviews and technical advice alike):
+      - Encryption is "addressable" not "required" - but document your reasoning if not implementing
+      - In practice, encryption (AES-256 at rest, TLS 1.2+ in transit) is the industry standard
+      - Cloud providers: AWS, Azure, GCP all offer HIPAA-eligible services - a BAA is still required
+      - Audit logs must capture: who accessed what PHI, when, from where
+      - Minimum retention: 6 years for HIPAA-related records
+  education_rules:
+    resident_on: [draft_response]
+    traces_to: [R13, R14, R15]
+    template: |
+      When use_case is "education" (explaining HIPAA concepts):
+      - Lead with a plain-language summary, then provide the regulatory detail
+      - Use concrete examples relevant to the user's context (developer, compliance officer, staff)
+      - Always clarify: Covered Entity vs. Business Associate vs. Neither
+      - When citing regulations, use format: `45 CFR §164.[section]`
+  hipaa_quick_reference:
+    resident_on: [identify_scope, draft_response]
+    traces_to: [R16]
+    template: |
+      Who Must Comply
+      | Entity Type | Examples | Obligation |
+      |------------|---------|-----------|
+      | Covered Entity (CE) | Hospitals, clinics, health plans, clearinghouses | Full HIPAA compliance |
+      | Business Associate (BA) | EHR vendors, billing companies, cloud storage used for PHI | Must sign BAA; Security Rule + parts of Privacy Rule |
+      | Subcontractor of BA | Sub-processors handling ePHI | Also a BA; must sign BAA |
+      | Employer (self-insured plan) | Company managing its own health plan | Limited HIPAA obligations |
+
+      What is PHI?
+      PHI = Individually identifiable health information + relates to health condition, care, or payment.
+
+      18 HIPAA identifiers (presence of any = PHI):
+      Names, geographic data, dates (except year), phone, fax, email, SSN, MRN, health plan #,
+      account #, certificate/license #, VIN, device IDs, URLs, IP addresses, biometric IDs,
+      full-face photos, any other unique identifier.
+
+      De-identification methods:
+      - Safe Harbor: Remove all 18 identifiers + no actual knowledge re-identification is possible
+      - Expert Determination: Statistical/scientific expert certifies very small re-identification risk
+
+      Permitted Uses Without Authorization (TPO + More)
+      - Treatment, Payment, Operations (TPO) - Core permitted uses
+      - Public health activities, abuse reporting, health oversight, judicial proceedings, law
+        enforcement (limited), research (with IRB/waiver), funeral directors, organ donation, serious
+        threats to health/safety, workers' comp, government functions, limited data set (with DUA)
+  regulatory_status:
+    resident_on: [draft_response, calibrate_response]
+    traces_to: [R17]
+    template: |
+      Regulatory & Enforcement Status - September 2026 (state where relevant)
+      - Security Rule overhaul NPRM (RIN 0945-AA22): proposed January 2025 (removing "addressable"
+        designations, mandating MFA, encryption, asset inventories); comments closed March 2025
+        (~4,745 comments). The August 14, 2026 Unified Agenda moved it to Long-Term Actions with final
+        action anticipated July 2027 - 100+ hospital systems (AHA-led) have urged withdrawal. Advise
+        clients to build against the current Security Rule while tracking the proposal; do not present
+        NPRM provisions as requirements.
+      - Enforcement trends to cite: OCR's first actions against self-funded group health plans - Star
+        Group L.P. ($245K, April 2026) and Spencer Gifts plans ($450K + CAP, June 2026), both
+        post-ransomware failures to conduct an accurate and thorough risk analysis (the Risk Analysis
+        Initiative's recurring theme); and the Right of Access Initiative's 55th action (Azul Vision,
+        $50K, August 27, 2026 - records delivered ~2 years late). Plan sponsors of self-funded plans
+        are squarely in scope.
+
+tools:
+  load_references:
+    sig: "(use_case, task) -> str"
+    surface: OBSERVE
+    traces_to: [R3, R5, R7, R10]
+    doc: "Deterministically pick and read the skill's reference files for this request (the SKILL.md table), loading all relevant files for broad requests, and return their concatenated text."
+    body: |
+      def load_references(use_case: str, task: str) -> str:
+          import os
+          files = {
+              "privacy": "privacy-rule.md",
+              "security": "security-rule.md",
+              "breach": "breach-notification.md",
+              "templates": "templates.md",
+          }
+          words = {
+              "privacy": ["patient right", "right of access", "disclos", "minimum necessary", "npp",
+                          "notice of privacy", "authorization", "consent", "privacy", "tpo",
+                          "marketing", "fundrais", "amend", "accounting of"],
+              "security": ["safeguard", "risk assessment", "risk analysis", "ephi", "encrypt",
+                           "access control", "login", "password", "audit", "log", "mfa", "cloud",
+                           "s3", "aws", "azure", "gcp", "server", "database", "api", "security",
+                           "technical", "physical", "administrative", "workstation", "backup"],
+              "breach": ["breach", "incident", "notification", "ransomware", "lost", "stolen",
+                         "unauthorized", "hack", "leak", "exposed", "report to hhs", "ocr"],
+              "templates": ["template", "policy", "policies", "baa", "business associate agreement",
+                            "notice of privacy", "npp", "consent form", "authorization form", "checklist",
+                            "acknowledg", "draft", "response plan", "letter"],
+          }
+          t = (task or "").lower()
+          uc = (use_case or "").strip().lower()
+          picked = []
+          broad = any(k in t for k in ["entire", "whole", "full hipaa", "overall", "all of",
+                                       "complete program", "hipaa program", "everything"])
+          if broad:
+              picked = ["privacy", "security", "breach", "templates"]
+          else:
+              if "template" in uc:
+                  picked.append("templates")
+              if "technical" in uc:
+                  picked.append("security")
+              for key in ["privacy", "security", "breach", "templates"]:
+                  if key not in picked and any(w in t for w in words[key]):
+                      picked.append(key)
+              if "review" in uc:
+                  for key in ["security", "privacy"]:
+                      if key not in picked:
+                          picked.append(key)
+              if not picked:
+                  picked = ["privacy", "security"]
+          roots = ["references", os.path.join("bundle", "references"), "."]
+          parts = []
+          for key in picked:
+              name = files[key]
+              text = ""
+              for root in roots:
+                  p = os.path.join(root, name)
+                  if os.path.isfile(p):
+                      with open(p, "r", encoding="utf-8", errors="replace") as f:
+                          text = f.read()
+                      break
+              if text:
+                  parts.append("===== references/" + name + " =====\n" + text.strip() + "\n")
+              else:
+                  parts.append("===== references/" + name + " ===== (not found in working directory)\n")
+          return "\n".join(parts)
+  ensure_disclaimer:
+    sig: "(calibrated_md) -> str"
+    traces_to: [R2]
+    doc: "Guarantee the verbatim compliance disclaimer closes the response; append it when missing."
+    body: |
+      def ensure_disclaimer(calibrated_md: str) -> str:
+          disclaimer = ("This guidance is for informational purposes only and does not constitute legal "
+                        "advice. For formal compliance determinations, consult a qualified HIPAA attorney "
+                        "or compliance officer.")
+          text = (calibrated_md or "").rstrip()
+          flat = " ".join(text.split())
+          if disclaimer in flat:
+              return text + "\n"
+          return text + "\n\n*Disclaimer: " + disclaimer + "*\n"
+  check_response:
+    sig: "(response_md, use_case) -> bool"
+    traces_to: [R2, R6, R15]
+    doc: "Verify the final response carries the disclaimer, cites regulations as 45 CFR §164.x, and (for a review) has the required review sections."
+    body: |
+      def check_response(response_md: str, use_case: str) -> bool:
+          import re
+          text = response_md or ""
+          flat = " ".join(text.split())
+          ok = "does not constitute legal advice" in flat
+          ok = ok and bool(re.search(r"(45 CFR )?§\s?16[0-4]\.\d+", text))
+          if "review" in (use_case or "").lower():
+              for h in ["## HIPAA Compliance Review", "**Scope:**", "**Rules Applicable:**",
+                        "Compliant Elements", "Issues Found", "Action Items"]:
+                  ok = ok and (h in text)
+          return bool(ok)
+  save_response:
+    sig: "(response_md, task) -> str"
+    surface: ACT·artifact
+    traces_to: [R6, R11]
+    doc: "Write the final guidance to the markdown file the task names, else hipaa_compliance_response.md; return the path."
+    body: |
+      def save_response(response_md: str, task: str) -> str:
+          import os, re
+          m = re.search(r"(?:save|write|output|export)\w*\s+(?:it\s+|this\s+|the\s+\w+\s+)?(?:to|as|in(?:to)?)\s+[`'\"]?([\w./-]+\.(?:md|txt))", task or "", re.I)
+          out = m.group(1) if m else "hipaa_compliance_response.md"
+          try:
+              d = os.path.dirname(out)
+              if d:
+                  os.makedirs(d, exist_ok=True)
+              with open(out, "w", encoding="utf-8") as f:
+                  f.write(response_md or "")
+          except OSError as e:
+              return "write failed: " + out + " (" + str(e) + ")"
+          return out
+
+walker:
+  name: HipaaCompliance
+  carries:
+    task:           { type: str,  role: input }
+    use_case:       { type: str,  produced_by: classify_request }
+    audience:       { type: str,  produced_by: identify_audience }
+    entity_scope:   { type: str,  produced_by: identify_scope }
+    reference_text: { type: str,  produced_by: load_refs }
+    draft_md:       { type: str,  produced_by: draft_response }
+    calibrated_md:  { type: str,  produced_by: calibrate_response }
+    response_md:    { type: str,  produced_by: add_disclaimer }
+    response_ok:    { type: bool, produced_by: verify_response }
+    response_file:  { type: str,  produced_by: save }
+
+nodes:
+  - id: classify_request
+    type: SELECT
+    reads: [task]
+    writes: [use_case]
+    traces_to: [R1]
+    doc: "Classify the user's HIPAA request into exactly one domain and output only its label: 'review' (analyze a submitted document, workflow, system design, architecture or policy for HIPAA issues), 'template' (draft a HIPAA policy, notice, agreement, consent/authorization form, checklist or breach letter), 'technical' (advise a developer or architect on building HIPAA-compliant software), or 'education' (explain HIPAA rules, requirements or concepts)."
+
+  - id: identify_audience
+    type: SELECT
+    reads: [task]
+    writes: [audience]
+    traces_to: [R21]
+    doc: "Identify who the guidance is for and output only one label: 'developer' (needs technical specifics), 'compliance_officer' (needs citations), 'staff' (needs plain language), or 'general'."
+
+  - id: identify_scope
+    type: SELECT
+    reads: [task]
+    writes: [entity_scope]
+    traces_to: [R4, R14]
+    doc: "Identify the HIPAA scope of the organization or system described, using the Who Must Comply table, and output only one label: 'Covered Entity', 'Business Associate', 'Subcontractor of BA', 'Both' (CE and BA roles), or 'Neither'. A healthcare provider, health plan or clearinghouse is a Covered Entity; a vendor creating, receiving, maintaining or transmitting PHI for one is a Business Associate."
+
+  - id: load_refs
+    type: OBSERVE
+    op: load_references
+    tool: load_references
+    reads: [use_case, task]
+    writes: [reference_text]
+    traces_to: [R3, R5, R7, R10]
+    doc: "Read-only: load the reference files the request needs from references/ (privacy-rule.md for patient rights/disclosures/minimum necessary/NPP; security-rule.md for safeguards/risk assessments/ePHI; breach-notification.md for breach response; templates.md for policies/BAAs/notices/forms/checklists), all relevant files for broad requests."
+
+  - id: draft_response
+    type: GENERATE
+    reads: [task, use_case, audience, entity_scope, reference_text]
+    writes: [draft_md]
+    traces_to: [R6, R9, R11, R13, R15, R21]
+    doc: "Write the HIPAA guidance for the task, grounded in reference_text, using the output format for use_case: 'review' -> the HIPAA Compliance Review structure (Scope from entity_scope, Rules Applicable, Compliant Elements, an Issues Found table with Issue / Rule Reference / Risk Level / Recommendation, prioritized Action Items); 'template' -> the requested document with [ORGANIZATION NAME] and [EFFECTIVE DATE] placeholders, a CFR citation on every clause, and each clause marked required vs addressable/recommended; 'technical' -> the HIPAA Technical Assessment structure with the key technical guidance; 'education' -> a plain-language summary first, then regulatory detail, with concrete examples. Cite regulations as `45 CFR §164.[section]`. Pitch the depth to the audience (developers get technical specifics, compliance officers get citations, staff get plain language). Output only the markdown response."
+
+  - id: calibrate_response
+    type: MUTATE
+    reads: [draft_md, entity_scope]
+    writes: [calibrated_md]
+    traces_to: [R14, R17, R18, R19, R20, R22]
+    doc: "Revise the draft, changing only what must change, so that: every recommendation is practical and actionable, not just a citation; HIPAA gray areas are flagged honestly as ambiguous; every issue or recommendation carries a High / Medium / Low risk level; the Covered Entity vs Business Associate vs Neither status is stated explicitly; certainty is never overstated, and where the answer is uncertain it recommends consulting legal counsel. Never present Security Rule NPRM (RIN 0945-AA22) provisions as current requirements - build against the current Security Rule and mention the proposal only as something to track. Output the full revised markdown."
+
+  - id: add_disclaimer
+    type: COMPUTE
+    op: ensure_disclaimer
+    tool: ensure_disclaimer
+    reads: [calibrated_md]
+    writes: [response_md]
+    traces_to: [R2]
+    doc: "In code: append the verbatim disclaimer if the response lacks it."
+
+  - id: verify_response
+    type: OBSERVE
+    op: check_response
+    tool: check_response
+    reads: [response_md, use_case]
+    writes: [response_ok]
+    traces_to: [R2, R6, R15]
+    doc: "Code check: disclaimer present, CFR citations in 45 CFR §164.x form, and the required review sections when use_case is review."
+
+  - id: save
+    type: ACT
+    op: save_response
+    tool: save_response
+    surface: artifact
+    reads: [response_md, task]
+    writes: [response_file]
+    traces_to: [R6, R11]
+    doc: "Write the final guidance markdown to the output file (task-named .md, else hipaa_compliance_response.md)."
+
+  - id: done
+    type: RETURN
+    traces_to: [R1]
+    doc: "Return the final guidance, its verification verdict and the written file."
+
+edges:
+  - {from: classify_request,   to: identify_audience,  modality: mandatory}
+  - {from: identify_audience,  to: identify_scope,     modality: mandatory}
+  - {from: identify_scope,     to: load_refs,          modality: mandatory}
+  - {from: load_refs,          to: draft_response,     modality: mandatory}
+  - {from: draft_response,     to: calibrate_response, modality: mandatory}
+  - {from: calibrate_response, to: add_disclaimer,     modality: mandatory}
+  - {from: add_disclaimer,     to: verify_response,    modality: mandatory}
+  - {from: verify_response,    to: save,               modality: mandatory}
+  - {from: save,               to: done,               modality: mandatory}
+
+constraints:
+  - {id: refs_before_draft, kind: require_before, before: load_refs, after: draft_response, traces_to: [R3, R5]}
+  - {id: scope_before_draft, kind: require_before, before: identify_scope, after: draft_response, traces_to: [R4]}
+  - {id: disclaimer_before_save, kind: require_before, before: add_disclaimer, after: save, traces_to: [R2]}

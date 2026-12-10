@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Review this system design for HIPAA compliance: a patient-intake web app stores names, birth dates and diagnoses in an unencrypted S3 bucket; all front-desk staff share one admin login; access logs are kept for 30 days.",
+  "We are building a telehealth app. What technical safeguards does HIPAA require for storing and transmitting ePHI, and does texting appointment reminders that include the diagnosis comply?"
+ ]
+}

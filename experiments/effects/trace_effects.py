@@ -51,6 +51,12 @@ def _hook(ev, args):
         sp = os.fspath(path) if not isinstance(path, (bytes,)) else path.decode("utf-8", "replace")
         if os.path.realpath(sp).startswith(PYROOTS) or sp.endswith((".pyc", ".py")):
             return
+        # Pseudo-filenames ('<unknown>', '<string>') are the interpreter's, not the
+        # tool's: on a Python whose blake2 is broken, `import hashlib` logs a
+        # traceback and traceback/linecache "opens" '<unknown>'. Seen as two false
+        # "unsound" rows (record_sha256, final evaluation 2026-12-10).
+        if isinstance(sp, str) and sp.startswith("<") and sp.endswith(">"):
+            return
         m = str(mode or "r")
         w = any(c in m for c in "wax+")
         EVENTS.append(["fs", "write" if w else "read", sp])
@@ -166,6 +172,17 @@ def covered(obs, inferred, args):
     return False
 
 
+def _trace(spec, sandbox):
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", RUNNER], input=json.dumps(spec),
+                           capture_output=True, text=True, timeout=20, cwd=sandbox)
+        return json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
+    except subprocess.TimeoutExpired:
+        return {"events": [], "error": "timeout"}
+    except Exception as e:
+        return {"events": [], "error": "runner: " + str(e)[:120]}
+
+
 def main():
     tools_path, out_md = sys.argv[1], sys.argv[2]
     rows = [json.loads(l) for l in open(tools_path) if l.strip()]
@@ -174,19 +191,25 @@ def main():
         sandbox = tempfile.mkdtemp(prefix="sigil_trace_")
         args = synth_args(t["params"], sandbox)
         spec = {"params": t["params"], "body": t["body"], "args": args, "name": t["tool"]}
-        try:
-            r = subprocess.run([sys.executable, "-I", "-c", RUNNER], input=json.dumps(spec),
-                               capture_output=True, text=True, timeout=20, cwd=sandbox)
-            out = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
-        except subprocess.TimeoutExpired:
-            out = {"events": [], "error": "timeout"}
-        except Exception as e:
-            out = {"events": [], "error": "runner: " + str(e)[:120]}
+        out = _trace(spec, sandbox)
         evs = [tuple(e) for e in out.get("events", [])]
+        # A tool that parses its input file as JSON stops at the first line on the default
+        # "sample text" input, before it reaches its write (seen on the S05/M1 ledger tools,
+        # final evaluation 2026-12-10). Retry once with JSON content in every synthetic file
+        # and check the events of both runs.
+        if str(out.get("error", "")).startswith("JSONDecodeError"):
+            for a in args.values():
+                if isinstance(a, str) and os.path.isfile(a):
+                    with open(a, "w") as f:
+                        f.write('{"k": 1}\n')
+            out2 = _trace(spec, sandbox)
+            evs += [tuple(e) for e in out2.get("events", [])]
+            out = {"events": out.get("events", []), "error": out2.get("error", ""),
+                   "retried": "json input" + (" (still raised)" if out2.get("error") else "")}
         uniq = sorted(set(evs))
         misses = [list(e) for e in uniq if not covered(list(e), t["inferred"], args)]
         results.append({**{k: t[k] for k in ("ir", "tool", "inferred", "why")},
-                        "observed": [list(e) for e in uniq], "error": out.get("error", ""),
+                        "observed": [list(e) for e in uniq], "error": out.get("error", ""), "retried": out.get("retried", ""),
                         "misses": misses})
     n = len(results)
     unknown = [r for r in results if r["inferred"] is None]
@@ -204,7 +227,8 @@ def main():
          f"| Soundness: tools with an observed effect the inference missed | **{len(unsound)} / {n}** |",
          f"| Coverage: tools inferred unknown (top) | {len(unknown)} / {n} |",
          f"| Precision loss: unknown tools that showed no effect when traced | {len(unknown_quiet)} / {len(unknown)} |",
-         f"| Tools that raised on the synthetic input (events up to the error still checked) | {len(errored)} / {n} |", "",
+         f"| Tools that raised on the synthetic input (events up to the error still checked) | {len(errored)} / {n} |",
+         f"| Tools re-run with JSON file contents after a JSONDecodeError | {sum(1 for r in results if r.get('retried'))} / {n} |", "",
          "Unknown, by reason: " + (", ".join(f"{k} ({v})" for k, v in sorted(reasons.items(), key=lambda x: -x[1])) or "none"), "",
          "| IR | Tool | Inferred | Observed | Missed | Error |", "|---|---|---|---|---|---|"]
     for r in results:

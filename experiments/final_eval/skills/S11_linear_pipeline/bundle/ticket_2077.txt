@@ -1,0 +1,5 @@
+From: Tom Becker
+Product: FieldSync Mobile
+Subject: small typo
+
+On the settings screen the word "Notifications" is spelled "Notifcations". Not urgent at all, just thought you'd want to know.

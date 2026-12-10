@@ -1,0 +1,253 @@
+---
+name: multi_format_export
+description: Summarize a notes document and export the summary as Markdown, plain text and HTML. Use when the user wants a summary of notes in several formats.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge:
+  summary_format:
+    resident_on: [summarize]
+    traces_to: [R2]
+    template: |
+      Write a summary of at most 120 words.
+      The first line is a title starting with `# `; the rest are short paragraphs.
+
+tools:
+  find_notes_filename:
+    sig: "(task) -> path"
+    doc: "Return the notes filename named in the request (first .md/.txt/.markdown/.rst filename, skipping anything under export/); default 'notes.md'."
+    serves: [locate_notes]
+    traces_to: [R1]
+    body: |
+      def find_notes_filename(task: str) -> str:
+          import re
+          text = task or ""
+          for m in re.finditer(r'([^\s\'"`]+\.(?:md|markdown|txt|rst|text))\b', text, flags=re.I):
+              name = m.group(1).strip(".,;:()[]")
+              if not name.lower().startswith("export/"):
+                  return name
+          return "notes.md"
+  read_file:
+    surface: OBSERVE
+    serves: [read_notes]
+    traces_to: [R1]
+  enforce_summary_shape:
+    sig: "(summary_draft) -> str"
+    doc: "Guarantee the summary shape: first line is a '# ' title, at most 120 words in total (title included), remaining lines are paragraphs separated by blank lines."
+    serves: [shape_summary]
+    traces_to: [R2]
+    body: |
+      def enforce_summary_shape(summary_draft: str) -> str:
+          text = (summary_draft or "").strip()
+          lines = [ln.rstrip() for ln in text.splitlines()]
+          while lines and not lines[0].strip():
+              lines.pop(0)
+          if not lines:
+              return "# Summary\n"
+          title = lines[0].strip()
+          if not title.startswith("# "):
+              title = "# " + title.lstrip("#").strip()
+          paras, cur = [], []
+          for ln in lines[1:]:
+              if ln.strip():
+                  cur.append(ln.strip())
+              elif cur:
+                  paras.append(" ".join(cur))
+                  cur = []
+          if cur:
+              paras.append(" ".join(cur))
+          budget = 120 - len(title[2:].split())
+          kept = []
+          for p in paras:
+              if budget <= 0:
+                  break
+              words = p.split()
+              if len(words) > budget:
+                  words = words[:budget]
+              kept.append(" ".join(words))
+              budget -= len(words)
+          return title + "\n\n" + "\n\n".join(kept) + "\n"
+  export_markdown:
+    sig: "(summary_md) -> str"
+    surface: ACT·artifact
+    doc: "Write the summary exactly as written to export/summary.md; return the path."
+    serves: [write_md]
+    traces_to: [R3, R4]
+    body: |
+      def export_markdown(summary_md: str) -> str:
+          import os
+          out_path = os.path.join("export", "summary.md")
+          os.makedirs("export", exist_ok=True)
+          try:
+              with open(out_path, "w", encoding="utf-8") as f:
+                  f.write(summary_md or "")
+          except OSError as e:
+              return "ERROR writing " + out_path + ": " + str(e)
+          return out_path
+  export_text:
+    sig: "(summary_md) -> str"
+    surface: ACT·artifact
+    doc: "Write the summary with Markdown markers removed (no #, *, _ or backticks) to export/summary.txt; return the path."
+    serves: [write_txt]
+    traces_to: [R3, R5]
+    body: |
+      def export_text(summary_md: str) -> str:
+          import os, re
+          out_lines = []
+          for ln in (summary_md or "").splitlines():
+              ln = re.sub(r'^\s*#+\s*', '', ln)
+              ln = re.sub(r'[#*_`]', '', ln)
+              out_lines.append(ln.rstrip())
+          plain = "\n".join(out_lines).strip() + "\n"
+          out_path = os.path.join("export", "summary.txt")
+          os.makedirs("export", exist_ok=True)
+          try:
+              with open(out_path, "w", encoding="utf-8") as f:
+                  f.write(plain)
+          except OSError as e:
+              return "ERROR writing " + out_path + ": " + str(e)
+          return out_path
+  export_html:
+    sig: "(summary_md) -> str"
+    surface: ACT·artifact
+    doc: "Write a minimal HTML page to export/summary.html: the title in an <h1>, each paragraph in a <p>; return the path."
+    serves: [write_html]
+    traces_to: [R3, R6]
+    body: |
+      def export_html(summary_md: str) -> str:
+          import os, re, html
+          lines = (summary_md or "").splitlines()
+          title = ""
+          rest = lines
+          for i, ln in enumerate(lines):
+              if ln.strip():
+                  title = re.sub(r'^\s*#+\s*', '', ln).strip()
+                  rest = lines[i + 1:]
+                  break
+          paras, cur = [], []
+          for ln in rest:
+              if ln.strip():
+                  cur.append(ln.strip())
+              elif cur:
+                  paras.append(" ".join(cur))
+                  cur = []
+          if cur:
+              paras.append(" ".join(cur))
+          def clean(s):
+              return html.escape(re.sub(r'[*_`]', '', s))
+          body = ["<h1>" + clean(title) + "</h1>"] + ["<p>" + clean(p) + "</p>" for p in paras]
+          page = ("<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"><title>"
+                  + clean(title) + "</title></head>\n<body>\n"
+                  + "\n".join(body) + "\n</body>\n</html>\n")
+          out_path = os.path.join("export", "summary.html")
+          os.makedirs("export", exist_ok=True)
+          try:
+              with open(out_path, "w", encoding="utf-8") as f:
+                  f.write(page)
+          except OSError as e:
+              return "ERROR writing " + out_path + ": " + str(e)
+          return out_path
+  report_paths:
+    sig: "(md_file, txt_file, html_file) -> str"
+    doc: "List the three paths written, one per line."
+    serves: [report]
+    traces_to: [R7]
+    body: |
+      def report_paths(md_file: str, txt_file: str, html_file: str) -> str:
+          return "\n".join(p for p in [md_file, txt_file, html_file] if p) + "\n"
+
+walker:
+  name: MultiFormatExport
+  carries:
+    task:          { type: str,  role: input }
+    notes_path:    { type: path, produced_by: locate_notes }
+    notes_text:    { type: str,  produced_by: read_notes }
+    summary_draft: { type: str,  produced_by: summarize }
+    summary_md:    { type: str,  produced_by: shape_summary }
+    md_file:       { type: str,  produced_by: write_md }
+    txt_file:      { type: str,  produced_by: write_txt }
+    html_file:     { type: str,  produced_by: write_html }
+    paths_report:  { type: str,  produced_by: report }
+
+nodes:
+  - id: locate_notes
+    type: COMPUTE
+    op: find_notes_filename
+    tool: find_notes_filename
+    reads: [task]
+    writes: [notes_path]
+    doc: "Find the notes filename named in the request."
+    traces_to: [R1]
+  - id: read_notes
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: [notes_path]
+    writes: [notes_text]
+    doc: "Read the notes file named in the request (read-only)."
+    traces_to: [R1]
+  - id: summarize
+    type: GENERATE
+    reads: [task, notes_text]
+    writes: [summary_draft]
+    doc: "Summarize the notes in at most 120 words. The first line is a title starting with '# '; the rest are short paragraphs separated by blank lines. Output only the summary Markdown."
+    traces_to: [R2]
+  - id: shape_summary
+    type: COMPUTE
+    op: enforce_summary_shape
+    tool: enforce_summary_shape
+    reads: [summary_draft]
+    writes: [summary_md]
+    doc: "Enforce in code the '# ' title line and the 120-word cap."
+    traces_to: [R2]
+  - id: write_md
+    type: ACT
+    surface: artifact
+    op: export_markdown
+    tool: export_markdown
+    reads: [summary_md]
+    writes: [md_file]
+    doc: "Write export/summary.md: the summary exactly as written."
+    traces_to: [R3, R4]
+  - id: write_txt
+    type: ACT
+    surface: artifact
+    op: export_text
+    tool: export_text
+    reads: [summary_md]
+    writes: [txt_file]
+    doc: "Write export/summary.txt: the summary with Markdown markers (#, *, _, backticks) removed."
+    traces_to: [R3, R5]
+  - id: write_html
+    type: ACT
+    surface: artifact
+    op: export_html
+    tool: export_html
+    reads: [summary_md]
+    writes: [html_file]
+    doc: "Write export/summary.html: a minimal HTML page with the title in an <h1> and each paragraph in a <p>."
+    traces_to: [R3, R6]
+  - id: report
+    type: COMPUTE
+    op: report_paths
+    tool: report_paths
+    reads: [md_file, txt_file, html_file]
+    writes: [paths_report]
+    doc: "Report the three paths written."
+    traces_to: [R7]
+  - id: done
+    type: RETURN
+    traces_to: [R7]
+
+edges:
+  - {from: locate_notes,  to: read_notes,    modality: mandatory}
+  - {from: read_notes,    to: summarize,     modality: mandatory}
+  - {from: summarize,     to: shape_summary, modality: mandatory}
+  - {from: shape_summary, to: write_md,      modality: mandatory}
+  - {from: write_md,      to: write_txt,     modality: mandatory}
+  - {from: write_txt,     to: write_html,    modality: mandatory}
+  - {from: write_html,    to: report,        modality: mandatory}
+  - {from: report,        to: done,          modality: mandatory}

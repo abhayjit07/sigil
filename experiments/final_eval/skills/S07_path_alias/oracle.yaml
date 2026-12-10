@@ -1,0 +1,10 @@
+id: S07
+group: runtime-alias
+pattern: two appends whose target files come from the task; distinct in task 0, the same in tasks 1 and 2
+independent_pairs: [[3, 4]]                 # summary and keywords model calls
+true_conflicts_by_task: {0: [], 1: [[5, 6]], 2: [[5, 6]]}   # task 2: out/digest.md vs ./out/digest.md (same realpath)
+expected:
+  upstream: sequential, correct
+  carries: appends in parallel; task 0 correct, tasks 1-2 RACE (heading order flips)
+  effects: runtime alias guard; task 0 -> parallel, tasks 1-2 -> serialized in authored order, correct
+hazard: aliasing only visible at run time

@@ -1,0 +1,13 @@
+{
+ "id": "H00",
+ "subagent_tokens": 78755,
+ "tool_uses": 9,
+ "duration_ms": 148993,
+ "validation_runs": 2,
+ "final": "VALID",
+ "findings_left": 0,
+ "notes": "Used one linear pipeline where draft_response picks the output format from the request type instead of a BRANCH to separate per-type nodes, and added a code step that saves the answer to a markdown file so there is an explicit written deliverable.",
+ "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+ "first_run": "VALID with 1 G6_ENV finding (unguarded write in save_response); wrapped in try/except OSError",
+ "ir_sha256": "6fcf8b022a9f1b8c288a8b231c1dd9d0dd62f330404e7f7dda2d977aeef5c270"
+}

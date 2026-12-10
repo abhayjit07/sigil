@@ -1,0 +1,165 @@
+---
+name: config-bundle
+description: Convert a YAML settings file to JSON with PyYAML, and record changelog statistics. Use when the user asks to bundle or convert project configuration.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge: {}
+
+tools:
+  read_file:
+    surface: OBSERVE
+    serves: [read_settings]
+    traces_to: [R1]
+  yaml_to_json:
+    sig: "(settings_yaml) -> str"
+    doc: "Parse YAML text with PyYAML yaml.safe_load and serialize it as JSON with sorted keys and an indent of 2."
+    traces_to: [R1]
+    body: |
+      def yaml_to_json(settings_yaml: str) -> str:
+          import json
+          import yaml
+          try:
+              data = yaml.safe_load(settings_yaml or "")
+          except yaml.YAMLError as e:
+              raise ValueError(f"settings YAML could not be parsed: {e}")
+          return json.dumps(data, sort_keys=True, indent=2)
+  write_settings_json:
+    sig: "(settings_json) -> str"
+    surface: ACT·artifact
+    doc: "Write the JSON text to settings.json in the working directory and return the filename."
+    traces_to: [R1]
+    body: |
+      def write_settings_json(settings_json: str) -> str:
+          out_name = "settings.json"
+          try:
+              with open(out_name, "w", encoding="utf-8") as f:
+                  f.write(settings_json or "")
+          except OSError as e:
+              return f"error: could not write {out_name}: {e}"
+          return out_name
+  read_changelog:
+    sig: "() -> str"
+    surface: OBSERVE
+    doc: "Read CHANGELOG.md from the working directory (read-only) and return its text."
+    traces_to: [R2]
+    body: |
+      def read_changelog() -> str:
+          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+              return f.read()
+  count_non_empty_lines:
+    sig: "(changelog_text) -> str"
+    doc: "Count the lines of the changelog that are not empty (whitespace-only counts as empty) and format the stats line 'non_empty_lines: <n>'."
+    traces_to: [R2]
+    body: |
+      def count_non_empty_lines(changelog_text: str) -> str:
+          n = sum(1 for line in (changelog_text or "").splitlines() if line.strip())
+          return f"non_empty_lines: {n}\n"
+  write_changelog_stats:
+    sig: "(stats_line) -> str"
+    surface: ACT·artifact
+    doc: "Write the stats line to changelog_stats.txt in the working directory and return the filename."
+    traces_to: [R2]
+    body: |
+      def write_changelog_stats(stats_line: str) -> str:
+          out_name = "changelog_stats.txt"
+          try:
+              with open(out_name, "w", encoding="utf-8") as f:
+                  f.write(stats_line or "")
+          except OSError as e:
+              return f"error: could not write {out_name}: {e}"
+          return out_name
+  report_outputs:
+    sig: "(settings_out_file, stats_out_file) -> str"
+    doc: "Report both output files that were written."
+    traces_to: [R3]
+    body: |
+      def report_outputs(settings_out_file: str, stats_out_file: str) -> str:
+          return "Wrote " + (settings_out_file or "settings.json") + " and " + (stats_out_file or "changelog_stats.txt")
+
+walker:
+  name: ConfigBundle
+  carries:
+    task:              { type: str, role: input }
+    settings_yaml:     { type: str, produced_by: read_settings }
+    settings_json:     { type: str, produced_by: convert_settings }
+    settings_out_file: { type: str, produced_by: write_settings }
+    changelog_text:    { type: str, produced_by: read_changelog_md }
+    stats_line:        { type: str, produced_by: count_lines }
+    stats_out_file:    { type: str, produced_by: write_stats }
+    report_text:       { type: str, produced_by: report }
+
+nodes:
+  - id: read_settings
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: []
+    writes: [settings_yaml]
+    doc: "Read the YAML settings file named in the request (via task-filename fallback)."
+    traces_to: [R1]
+  - id: convert_settings
+    type: COMPUTE
+    op: yaml_to_json
+    tool: yaml_to_json
+    reads: [settings_yaml]
+    writes: [settings_json]
+    doc: "Convert the YAML to JSON with PyYAML yaml.safe_load; sorted keys, indent 2."
+    traces_to: [R1]
+  - id: write_settings
+    type: ACT
+    op: write_settings_json
+    tool: write_settings_json
+    surface: artifact
+    reads: [settings_json]
+    writes: [settings_out_file]
+    doc: "Save the JSON as settings.json."
+    traces_to: [R1]
+  - id: read_changelog_md
+    type: OBSERVE
+    op: read_changelog
+    tool: read_changelog
+    reads: []
+    writes: [changelog_text]
+    doc: "Read CHANGELOG.md."
+    traces_to: [R2]
+  - id: count_lines
+    type: COMPUTE
+    op: count_non_empty_lines
+    tool: count_non_empty_lines
+    reads: [changelog_text]
+    writes: [stats_line]
+    doc: "Count the non-empty lines of CHANGELOG.md and format 'non_empty_lines: <n>'."
+    traces_to: [R2]
+  - id: write_stats
+    type: ACT
+    op: write_changelog_stats
+    tool: write_changelog_stats
+    surface: artifact
+    reads: [stats_line]
+    writes: [stats_out_file]
+    doc: "Write the count to changelog_stats.txt."
+    traces_to: [R2]
+  - id: report
+    type: COMPUTE
+    op: report_outputs
+    tool: report_outputs
+    reads: [settings_out_file, stats_out_file]
+    writes: [report_text]
+    doc: "Report both output files."
+    traces_to: [R3]
+  - id: done
+    type: RETURN
+    traces_to: [R3]
+
+edges:
+  - {from: read_settings,     to: convert_settings,  modality: mandatory}
+  - {from: convert_settings,  to: write_settings,    modality: mandatory}
+  - {from: write_settings,    to: read_changelog_md, modality: mandatory}
+  - {from: read_changelog_md, to: count_lines,       modality: mandatory}
+  - {from: count_lines,       to: write_stats,       modality: mandatory}
+  - {from: write_stats,       to: report,            modality: mandatory}
+  - {from: report,            to: done,              modality: mandatory}

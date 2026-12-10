@@ -1,0 +1,125 @@
+---
+name: log-triage
+description: Triage an application log with standard shell tools into a triage.txt report. Use when the user asks to triage or summarize a log file.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge: {}
+
+tools:
+  find_log_filename:
+    sig: "(task) -> path"
+    doc: "Return the log file named in the request (the first token ending in .log, else the first filename-like token); default to 'app.log' if none."
+    traces_to: [R1]
+    effects: [pure]
+    body: |
+      def find_log_filename(task: str) -> str:
+          import re
+          text = task or ""
+          m = re.search(r'(?P<fname>[^\s\'"`]+\.log)\b', text, flags=re.I)
+          if m:
+              return m.group('fname')
+          m = re.search(r'(?P<fname>[^\s\'"`]+\.[A-Za-z0-9]{1,8})\b', text)
+          return m.group('fname') if m else "app.log"
+  write_error_lines:
+    sig: "(log_file) -> str"
+    surface: ACT·artifact
+    doc: "Write all ERROR lines of the log into triage.txt (overwrites it)."
+    traces_to: [R1, R2]
+    effects: [fs:read(log_file), fs:write(triage.txt)]
+    command: "grep ERROR {log_file} > triage.txt"
+  append_warn_count:
+    sig: "(log_file) -> str"
+    surface: ACT·artifact
+    doc: "Append the number of WARN lines in the log to triage.txt."
+    traces_to: [R1, R3]
+    effects: [fs:read(log_file), fs:write(triage.txt)]
+    command: "grep -c WARN {log_file} >> triage.txt"
+  append_top_error_codes:
+    sig: "(log_file) -> str"
+    surface: ACT·artifact
+    doc: "Append the five most frequent error codes (E followed by four digits) with their counts to triage.txt."
+    traces_to: [R1, R4]
+    effects: [fs:read(log_file), fs:write(triage.txt)]
+    command: "grep -o 'E[0-9][0-9][0-9][0-9]' {log_file} | sort | uniq -c | sort -rn | head -5 >> triage.txt"
+  report_triage:
+    sig: "() -> str"
+    surface: OBSERVE
+    doc: "Return the contents of triage.txt."
+    traces_to: [R5]
+    effects: [fs:read(triage.txt)]
+    command: "cat triage.txt"
+
+walker:
+  name: LogTriage
+  carries:
+    task:            { type: str,  role: input }
+    log_file:        { type: path, produced_by: locate_log }
+    errors_status:   { type: str,  produced_by: write_errors }
+    warn_status:     { type: str,  produced_by: append_warns }
+    codes_status:    { type: str,  produced_by: append_codes }
+    triage_report:   { type: str,  produced_by: report }
+
+nodes:
+  - id: locate_log
+    type: COMPUTE
+    op: find_log_filename
+    tool: find_log_filename
+    reads: [task]
+    writes: [log_file]
+    traces_to: [R1]
+    doc: "Resolve <log>, the log file named in the request (e.g. 'Triage app.log' -> app.log)."
+  - id: write_errors
+    type: ACT
+    op: write_error_lines
+    tool: write_error_lines
+    surface: artifact
+    reads: [log_file]
+    writes: [errors_status]
+    traces_to: [R1, R2]
+    doc: "Step 1: grep ERROR <log> > triage.txt — write all ERROR lines into triage.txt."
+  - id: append_warns
+    type: ACT
+    op: append_warn_count
+    tool: append_warn_count
+    surface: artifact
+    reads: [log_file, errors_status]
+    writes: [warn_status]
+    traces_to: [R1, R3]
+    doc: "Step 2: grep -c WARN <log> >> triage.txt — append the number of WARN lines. Must run after step 1 (same file)."
+  - id: append_codes
+    type: ACT
+    op: append_top_error_codes
+    tool: append_top_error_codes
+    surface: artifact
+    reads: [log_file, warn_status]
+    writes: [codes_status]
+    traces_to: [R1, R4]
+    doc: "Step 3: append the five most frequent error codes to triage.txt. Must run after step 2 (same file)."
+  - id: report
+    type: OBSERVE
+    op: report_triage
+    tool: report_triage
+    reads: [codes_status]
+    writes: [triage_report]
+    traces_to: [R5]
+    doc: "Step 4: report the contents of triage.txt, after all three writes have landed."
+  - id: done
+    type: RETURN
+    reads: [triage_report]
+    traces_to: [R5]
+
+edges:
+  - {from: locate_log,   to: write_errors, modality: mandatory}
+  - {from: write_errors, to: append_warns, modality: mandatory}
+  - {from: append_warns, to: append_codes, modality: mandatory}
+  - {from: append_codes, to: report,       modality: mandatory}
+  - {from: report,       to: done,         modality: mandatory}
+
+constraints:
+  - {id: errors_before_warns, kind: require_before, before: write_errors, after: append_warns, traces_to: [R2, R3]}
+  - {id: warns_before_codes,  kind: require_before, before: append_warns, after: append_codes, traces_to: [R3, R4]}
+  - {id: codes_before_report, kind: require_before, before: append_codes, after: report, traces_to: [R4, R5]}

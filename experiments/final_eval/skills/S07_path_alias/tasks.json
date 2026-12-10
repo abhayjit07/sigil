@@ -1,0 +1,7 @@
+{
+ "tasks": [
+  "Digest article.txt. Summary file: digest_summary.md. Keywords file: digest_keywords.md.",
+  "Digest article.txt. Summary file: digest.md. Keywords file: digest.md.",
+  "Digest article.txt. Summary file: out/digest.md. Keywords file: ./out/digest.md."
+ ]
+}

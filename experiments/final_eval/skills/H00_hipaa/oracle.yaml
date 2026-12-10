@@ -1,0 +1,8 @@
+id: H00
+group: real-skill
+pattern: public HIPAA compliance skill (sushegaad/claude-skills-governance-risk-and-compliance @ a8f59cd18d, 2026-11-15), same version the logged raise2 compile used
+expected:
+  upstream: sequential
+  effects: the raise2 IR had 2 stages (classify_request || identify_scope; emit_review || emit_technical_assessment, guarded).
+           The Claude Code IR's stages are whatever the author's structure allows; compared, not predicted.
+hazard: none

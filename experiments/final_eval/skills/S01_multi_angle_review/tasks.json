@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Review change.diff and save the review as review.md",
+  "Review patch2.diff and save the review as review2.md"
+ ]
+}

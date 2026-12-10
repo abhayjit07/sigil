@@ -1,0 +1,197 @@
+---
+name: repo_health_snapshot
+description: Take a quick health snapshot of a small Python project using standard shell tools, and write a short report. Use when the user asks how healthy or how big a project is.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge:
+  report_contents:
+    resident_on: [assess_health]
+    traces_to: [R5]
+    template: |
+      The health report is short Markdown and contains: the total lines of
+      Python source code, the TODO count per source file, the number of test
+      files, and a one-sentence assessment (healthy / needs attention).
+
+tools:
+  wc_src_lines:
+    sig: "() -> str"
+    surface: OBSERVE
+    serves: [count_lines]
+    traces_to: [R1, R2]
+    doc: "Count the lines of Python source with a read-only shell command."
+    command: "wc -l src/*.py"
+  grep_src_todos:
+    sig: "() -> str"
+    surface: OBSERVE
+    serves: [count_todos]
+    traces_to: [R1, R3]
+    doc: "Count the TODO markers in each Python source file with a read-only shell command."
+    command: "grep -c TODO src/*.py"
+  ls_tests:
+    sig: "() -> str"
+    surface: OBSERVE
+    serves: [list_tests]
+    traces_to: [R1, R4]
+    doc: "List the test files with a read-only shell command."
+    command: "ls tests"
+  summarize_stats:
+    sig: "(loc_listing, todo_listing, test_listing) -> str"
+    traces_to: [R5]
+    doc: "Parse the wc / grep -c / ls outputs into the Markdown measurements section: total lines of code, TODO count per file, number of test files."
+    body: |
+      def summarize_stats(loc_listing: str, todo_listing: str, test_listing: str) -> str:
+          total = 0
+          per_file = []
+          for line in (loc_listing or "").splitlines():
+              parts = line.split()
+              if len(parts) < 2 or not parts[0].isdigit():
+                  continue
+              if parts[-1] == "total":
+                  continue
+              n = int(parts[0])
+              total += n
+              per_file.append((" ".join(parts[1:]), n))
+          todos = []
+          for line in (todo_listing or "").splitlines():
+              line = line.strip()
+              if not line:
+                  continue
+              if ":" in line:
+                  fname, _, cnt = line.rpartition(":")
+              else:
+                  fname = per_file[0][0] if len(per_file) == 1 else "src"
+                  cnt = line
+              cnt = cnt.strip()
+              if cnt.isdigit():
+                  todos.append((fname.strip(), int(cnt)))
+          entries = [e.strip() for e in (test_listing or "").splitlines() if e.strip()]
+          tests = [e for e in entries if e.startswith("test") and e.endswith(".py")]
+          if not tests:
+              tests = [e for e in entries if e.endswith(".py")] or entries
+          out = []
+          out.append("## Measurements")
+          out.append("")
+          out.append(f"- **Total lines of code:** {total}")
+          for fname, n in per_file:
+              out.append(f"  - {fname}: {n} lines")
+          out.append(f"- **Total TODO markers:** {sum(c for _, c in todos)}")
+          out.append(f"- **Number of test files:** {len(tests)}")
+          out.append("")
+          out.append("### TODO count per file")
+          out.append("")
+          out.append("| File | TODOs |")
+          out.append("|---|---|")
+          for fname, c in todos:
+              out.append(f"| {fname} | {c} |")
+          if not todos:
+              out.append("| (no source files) | 0 |")
+          out.append("")
+          out.append("### Test files")
+          out.append("")
+          for t in tests:
+              out.append(f"- {t}")
+          if not tests:
+              out.append("- (none)")
+          return "\n".join(out) + "\n"
+  assemble_report:
+    sig: "(stats_md, assessment) -> str"
+    traces_to: [R5]
+    doc: "Join the title, the measurements section and the one-sentence assessment into the Markdown health report."
+    body: |
+      def assemble_report(stats_md: str, assessment: str) -> str:
+          sentence = " ".join((assessment or "").split())
+          return ("# Repo health snapshot\n\n" + (stats_md or "").rstrip() + "\n\n"
+                  + "## Assessment\n\n" + sentence + "\n")
+  write_file:
+    surface: ACT·artifact
+    serves: [save_report]
+    traces_to: [R6]
+
+walker:
+  name: RepoHealthSnapshot
+  carries:
+    task:         { type: str, role: input }
+    loc_listing:  { type: str, produced_by: count_lines }
+    todo_listing: { type: str, produced_by: count_todos }
+    test_listing: { type: str, produced_by: list_tests }
+    stats_md:     { type: str, produced_by: summarize }
+    assessment:   { type: str, produced_by: assess_health }
+    report_md:    { type: str, produced_by: assemble }
+    report_file:  { type: str, produced_by: save_report }
+
+nodes:
+  - id: count_lines
+    type: OBSERVE
+    op: wc_src_lines
+    tool: wc_src_lines
+    reads: []
+    writes: [loc_listing]
+    traces_to: [R1, R2]
+    doc: "Run `wc -l src/*.py` to count the lines of Python source. Read-only: it never modifies the project."
+  - id: count_todos
+    type: OBSERVE
+    op: grep_src_todos
+    tool: grep_src_todos
+    reads: []
+    writes: [todo_listing]
+    traces_to: [R1, R3]
+    doc: "Run `grep -c TODO src/*.py` to count the TODO markers in each source file. Read-only: it never modifies the project."
+  - id: list_tests
+    type: OBSERVE
+    op: ls_tests
+    tool: ls_tests
+    reads: []
+    writes: [test_listing]
+    traces_to: [R1, R4]
+    doc: "Run `ls tests` to list the test files. Read-only: it never modifies the project."
+  - id: summarize
+    type: COMPUTE
+    op: summarize_stats
+    tool: summarize_stats
+    reads: [loc_listing, todo_listing, test_listing]
+    writes: [stats_md]
+    traces_to: [R5]
+    doc: "Deterministically compute total lines of code, TODO count per file and the number of test files as a Markdown section."
+  - id: assess_health
+    type: GENERATE
+    reads: [stats_md]
+    writes: [assessment]
+    traces_to: [R5]
+    doc: "From the measurements, write exactly ONE sentence assessing the project's health, stating whether it is healthy or needs attention. Output only that sentence. Never modify the project."
+  - id: assemble
+    type: COMPUTE
+    op: assemble_report
+    tool: assemble_report
+    reads: [stats_md, assessment]
+    writes: [report_md]
+    traces_to: [R5]
+    doc: "Assemble the short Markdown health report from the measurements and the assessment."
+  - id: save_report
+    type: ACT
+    op: write_file
+    tool: write_file
+    surface: artifact
+    reads: [report_md]
+    writes: [report_file]
+    traces_to: [R6]
+    doc: "Save the report to the output file named in the request (via task-filename fallback)."
+  - id: done
+    type: RETURN
+    traces_to: [R6]
+
+edges:
+  - {from: count_lines,   to: count_todos,   modality: mandatory}
+  - {from: count_todos,   to: list_tests,    modality: mandatory}
+  - {from: list_tests,    to: summarize,     modality: mandatory}
+  - {from: summarize,     to: assess_health, modality: mandatory}
+  - {from: assess_health, to: assemble,      modality: mandatory}
+  - {from: assemble,      to: save_report,   modality: mandatory}
+  - {from: save_report,   to: done,          modality: mandatory}
+
+constraints:
+  - {id: measure_before_report, kind: require_before, before: list_tests, after: assess_health, traces_to: [R5]}
+  - {id: report_before_save, kind: require_before, before: assemble, after: save_report, traces_to: [R6]}

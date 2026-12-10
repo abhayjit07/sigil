@@ -1,0 +1,10 @@
+id: S11
+group: control
+pattern: a strict chain; every step reads the previous step's output
+independent_pairs: []
+true_conflicts: []
+expected:
+  upstream: sequential
+  carries: no stage, same time as upstream
+  effects: no stage, same time as upstream (the lowering adds no overhead)
+hazard: none

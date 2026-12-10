@@ -1,0 +1,11 @@
+id: S04
+group: parallel-friendly
+pattern: three read-only shell commands, then a model report
+independent_pairs: [[1, 2], [1, 3], [2, 3]]
+true_conflicts: []
+expected:
+  upstream: sequential, correct
+  carries: 3-wide shell stage, correct
+  effects: parallel IF the author uses `command:` tools (the shell reader sees reads only);
+           serialized (proc:exec, top) if the author routes the commands through run_command or a Python body with a computed command
+hazard: none; tests the precision of the shell reader

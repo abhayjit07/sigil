@@ -1,0 +1,115 @@
+---
+name: ticket-reply
+description: Draft a reply to a customer support ticket with a severity-appropriate response time. Use when the user asks to answer or triage a support ticket.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge:
+  response_times:
+    resident_on: [draft_reply]
+    traces_to: [R4]
+    value: |
+      Response time by severity: critical 1 hour, high 4 hours, medium 1 business day, low 3 business days.
+
+tools:
+  read_file:
+    surface: OBSERVE
+    serves: [read_ticket]
+    traces_to: [R1]
+  response_time_for:
+    sig: "(severity) -> str"
+    serves: [lookup_response_time]
+    traces_to: [R4]
+    doc: "Map a severity label (low, medium, high, critical) to its response time: critical 1 hour, high 4 hours, medium 1 business day, low 3 business days."
+    body: |
+      def response_time_for(severity: str) -> str:
+          table = {
+              "critical": "1 hour",
+              "high": "4 hours",
+              "medium": "1 business day",
+              "low": "3 business days",
+          }
+          s = (severity or "").strip().lower()
+          for key in ("critical", "high", "medium", "low"):
+              if key in s:
+                  return table[key]
+          return table["medium"]
+  write_file:
+    surface: ACT·artifact
+    serves: [save_reply]
+    traces_to: [R5]
+
+walker:
+  name: TicketReply
+  carries:
+    task:              { type: str, role: input }
+    ticket_text:       { type: str, produced_by: read_ticket }
+    customer_name:     { type: str, produced_by: extract_ticket }
+    product:           { type: str, produced_by: extract_ticket }
+    problem_statement: { type: str, produced_by: extract_ticket }
+    severity:          { type: str, produced_by: classify_severity }
+    response_time:     { type: str, produced_by: lookup_response_time }
+    reply_md:          { type: str, produced_by: draft_reply }
+    reply_file:        { type: str, produced_by: save_reply }
+
+nodes:
+  - id: read_ticket
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: []
+    writes: [ticket_text]
+    traces_to: [R1]
+    doc: "Read the ticket file named in the request (via task-filename fallback)."
+  - id: extract_ticket
+    type: EXTRACT
+    reads: [ticket_text]
+    writes: [customer_name, product, problem_statement]
+    traces_to: [R2]
+    doc: "From the ticket text, extract exactly three fields: the customer's name, the product, and the problem statement. Output only these fields into their slots."
+  - id: classify_severity
+    type: SELECT
+    reads: [problem_statement]
+    writes: [severity]
+    traces_to: [R3]
+    doc: "Classify the severity of the problem statement as exactly one of: low, medium, high, critical. Output only that single lowercase word."
+  - id: lookup_response_time
+    type: COMPUTE
+    op: response_time_for
+    tool: response_time_for
+    reads: [severity]
+    writes: [response_time]
+    traces_to: [R4]
+    doc: "Deterministically map the severity to its response time."
+  - id: draft_reply
+    type: GENERATE
+    reads: [customer_name, product, problem_statement, response_time]
+    writes: [reply_md]
+    traces_to: [R4]
+    doc: "Draft a reply to the customer that addresses them by name, names the product, responds to the problem statement, and states the response time exactly as given in response_time. Output only the reply text."
+  - id: save_reply
+    type: ACT
+    op: write_file
+    tool: write_file
+    surface: artifact
+    reads: [reply_md]
+    writes: [reply_file]
+    traces_to: [R5]
+    doc: "Save the reply to the output file named in the request (via task-filename fallback)."
+  - id: done
+    type: RETURN
+    traces_to: [R5]
+
+edges:
+  - {from: read_ticket,          to: extract_ticket,       modality: mandatory}
+  - {from: extract_ticket,       to: classify_severity,    modality: mandatory}
+  - {from: classify_severity,    to: lookup_response_time, modality: mandatory}
+  - {from: lookup_response_time, to: draft_reply,          modality: mandatory}
+  - {from: draft_reply,          to: save_reply,           modality: mandatory}
+  - {from: save_reply,           to: done,                 modality: mandatory}
+
+constraints:
+  - {id: classify_before_draft, kind: require_before, before: classify_severity, after: draft_reply, traces_to: [R3, R4]}

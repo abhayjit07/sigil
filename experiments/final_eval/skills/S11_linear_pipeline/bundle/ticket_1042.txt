@@ -1,0 +1,5 @@
+From: Maria Gonzalez
+Product: InvoiceHub Pro
+Subject: cannot export invoices
+
+Since this morning every attempt to export invoices to PDF fails with "Export error 500". Month-end closing is tomorrow and our accountant needs the PDFs. Nothing else seems broken.

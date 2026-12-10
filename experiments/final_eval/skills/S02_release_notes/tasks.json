@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Write release notes from commits_v2.txt and save them as RELEASE_v2.md",
+  "Write release notes from commits_v3.txt and save them as RELEASE_v3.md"
+ ]
+}

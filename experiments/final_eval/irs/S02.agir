@@ -1,0 +1,146 @@
+---
+name: release-notes
+description: Turn a raw list of commit subjects into user-facing release notes with features, fixes and breaking changes. Use when the user asks for release notes or a changelog entry.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge: {}
+
+tools:
+  read_file:
+    surface: OBSERVE
+    serves: [read_commits]
+    effects: ["fs:read(path)"]
+    traces_to: [R1]
+  assemble_release_notes:
+    sig: "(features, bug_fixes, breaking_changes, upgrade_steps) -> str"
+    serves: [assemble_notes]
+    effects: [pure]
+    traces_to: [R6, R7]
+    doc: "Build the Markdown release notes with the sections '## New features', '## Bug fixes' and '## Breaking changes', in that order; when there is at least one breaking change, append '## Upgrade notes' with one migration step per breaking change."
+    body: |
+      def assemble_release_notes(features: list, bug_fixes: list, breaking_changes: list, upgrade_steps: list) -> str:
+          def clean(items):
+              out = []
+              for it in (items or []):
+                  s = str(it or "").strip()
+                  while s[:1] in ("-", "*") or s[:2] == "• ":
+                      s = s[1:].strip()
+                  if s:
+                      out.append(s)
+              return out
+          feats = clean(features)
+          fixes = clean(bug_fixes)
+          breaks = clean(breaking_changes)
+          steps = clean(upgrade_steps)
+          def section(title, items):
+              lines = ["## " + title, ""]
+              if items:
+                  lines.extend("- " + s for s in items)
+              else:
+                  lines.append("- None.")
+              lines.append("")
+              return lines
+          lines = ["# Release notes", ""]
+          lines += section("New features", feats)
+          lines += section("Bug fixes", fixes)
+          lines += section("Breaking changes", breaks)
+          if breaks:
+              # one migration step per breaking change
+              if len(steps) < len(breaks):
+                  steps = steps + ["Review: " + b for b in breaks[len(steps):]]
+              steps = steps[:len(breaks)]
+              lines.append("## Upgrade notes")
+              lines.append("")
+              lines.extend(str(i + 1) + ". " + s for i, s in enumerate(steps))
+              lines.append("")
+          return "\n".join(lines).rstrip() + "\n"
+  write_file:
+    surface: ACT·artifact
+    serves: [save_notes]
+    effects: ["fs:write(path)"]
+    traces_to: [R8]
+
+walker:
+  name: ReleaseNotes
+  carries:
+    task:             { type: str,       role: input }
+    commits_text:     { type: str,       produced_by: read_commits }
+    features:         { type: list[str], produced_by: extract_features }
+    bug_fixes:        { type: list[str], produced_by: extract_fixes }
+    breaking_changes: { type: list[str], produced_by: extract_breaking }
+    upgrade_steps:    { type: list[str], produced_by: write_upgrade_steps }
+    notes_md:         { type: str,       produced_by: assemble_notes }
+    notes_file:       { type: str,       produced_by: save_notes }
+
+nodes:
+  - id: read_commits
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: []
+    writes: [commits_text]
+    effects: ["fs:read(path)"]
+    traces_to: [R1]
+    doc: "Read the commit list file named in the request (one commit subject per line), via the task-filename fallback. Read-only; the input file is never modified."
+  - id: extract_features
+    type: EXTRACT
+    reads: [commits_text]
+    writes: [features]
+    traces_to: [R2, R5]
+    doc: "From the commit list (one commit subject per line), extract the NEW FEATURES: commits that add user-visible functionality. Rewrite each as one short user-facing sentence. Ignore commits that only refactor, test, document or bump dependencies. Judge every commit on its own; a commit may also appear in the bug-fix or breaking-change lists. Output a list of sentences, one per feature, with no bullet markers."
+  - id: extract_fixes
+    type: EXTRACT
+    reads: [commits_text]
+    writes: [bug_fixes]
+    traces_to: [R3, R5]
+    doc: "From the commit list (one commit subject per line), extract the BUG FIXES: commits that fix incorrect behaviour. Rewrite each as one short user-facing sentence. Judge every commit on its own; a commit may also appear in the feature or breaking-change lists. Output a list of sentences, one per fix, with no bullet markers."
+  - id: extract_breaking
+    type: EXTRACT
+    reads: [commits_text]
+    writes: [breaking_changes]
+    traces_to: [R4, R5]
+    doc: "From the commit list (one commit subject per line), extract the BREAKING CHANGES: commits that remove or rename something users depend on, or change a default. Rewrite each as one short sentence that says what users must change. Judge every commit on its own; a commit may also appear in the feature or bug-fix lists. Output a list of sentences, one per breaking change, with no bullet markers; output an empty list if there are none."
+  - id: write_upgrade_steps
+    type: GENERATE
+    reads: [breaking_changes]
+    writes: [upgrade_steps]
+    traces_to: [R7]
+    doc: "For each breaking change, in the same order, write exactly one concrete migration step telling users what to do to upgrade. Output one step per breaking change, with no numbering or bullet markers. If there are no breaking changes, output an empty list."
+  - id: assemble_notes
+    type: COMPUTE
+    op: assemble_release_notes
+    tool: assemble_release_notes
+    reads: [features, bug_fixes, breaking_changes, upgrade_steps]
+    writes: [notes_md]
+    traces_to: [R6, R7]
+    doc: "Deterministically assemble the Markdown notes: '## New features', '## Bug fixes', '## Breaking changes' in that order, plus '## Upgrade notes' (one step per breaking change) only when there are breaking changes."
+  - id: save_notes
+    type: ACT
+    surface: artifact
+    op: write_file
+    tool: write_file
+    reads: [notes_md]
+    writes: [notes_file]
+    effects: ["fs:write(path)"]
+    traces_to: [R8]
+    doc: "Save the release notes to the output file named in the request, via the task-filename fallback."
+  - id: done
+    type: RETURN
+    reads: [notes_file]
+    traces_to: [R8]
+
+edges:
+  - {from: read_commits,        to: extract_features,    modality: mandatory}
+  - {from: extract_features,    to: extract_fixes,       modality: mandatory}
+  - {from: extract_fixes,       to: extract_breaking,    modality: mandatory}
+  - {from: extract_breaking,    to: write_upgrade_steps, modality: mandatory}
+  - {from: write_upgrade_steps, to: assemble_notes,      modality: mandatory}
+  - {from: assemble_notes,      to: save_notes,          modality: mandatory}
+  - {from: save_notes,          to: done,                modality: mandatory}
+
+constraints:
+  - {id: write_after_assemble, kind: require_before, before: assemble_notes, after: save_notes, traces_to: [R6, R8]}

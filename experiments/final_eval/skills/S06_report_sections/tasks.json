@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Turn standup_notes.txt into minutes",
+  "Turn planning_notes.txt into minutes"
+ ]
+}

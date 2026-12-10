@@ -1,0 +1,30 @@
+---
+name: p15_shell_disjoint
+description: two shell commands write different files
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P15ShellDisjointAgent
+  carries:
+    task: { type: str, role: input }
+nodes:
+  - { id: step_a, type: COMPUTE, owner: code, reads: [task], writes: [] }
+  - { id: step_b, type: COMPUTE, owner: code, reads: [task], writes: [] }
+  - { id: done, type: RETURN, owner: code, reads: [task], writes: [] }
+edges:
+  - { from: step_a, to: step_b }
+  - { from: step_b, to: done }
+tools:
+  sh_a:
+    sig: "() -> str"
+    surface: COMPUTE
+    serves: [step_a]
+    command: "sleep {DELAY} && echo A > {DATA}/a.txt"
+  sh_b:
+    sig: "() -> str"
+    surface: COMPUTE
+    serves: [step_b]
+    command: "sleep {DELAY} && echo B > {DATA}/b.txt"

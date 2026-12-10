@@ -37,6 +37,30 @@ def _key(mt_run: any) -> str {
     return hashlib.md5("\n".join(parts).encode()).hexdigest();
 }
 
+# A recorded answer that is a slot's output OBJECT (e.g. S11's ExtractTicketOut) pickles
+# with the module path of the folder it was recorded in (`_jac_app_<hash>.run.<ID>.upstream.agent`).
+# Replayed in another configuration's folder, that module does not exist and every run died
+# with ModuleNotFoundError (final evaluation 2026-12-10, S11). Resolve such a class by NAME in
+# the agent module this run imported; the class is the same generated `obj` in every lowering.
+::py::
+import io as _io
+
+
+class _AgentUnpickler(pickle.Unpickler):
+    def find_class(self, module, name):
+        try:
+            return super().find_class(module, name)
+        except (ModuleNotFoundError, AttributeError):
+            for mn, mod in list(sys.modules.items()):
+                if (mn == "agent" or mn.endswith(".agent")) and mod is not None and hasattr(mod, name):
+                    return getattr(mod, name)
+            raise
+
+
+def _loads(b):
+    return _AgentUnpickler(_io.BytesIO(b)).load()
+::py::
+
 obj RecModel(Model) {
     override def invoke(mt_run: any) -> any {
         k = _key(mt_run);
@@ -61,7 +85,7 @@ obj ReplayModel(MockLLM) {
             raise RuntimeError("replay miss: no recorded answer for prompt " + k);
         }
         time.sleep(float(e["latency"]) * self.scale);
-        return pickle.loads(e["value"]);
+        return _loads(e["value"]);
     }
 }
 

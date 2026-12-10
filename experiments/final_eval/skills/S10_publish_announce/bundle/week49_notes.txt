@@ -1,0 +1,4 @@
+Week 49. Shipped: passkey sign-in to 20% of users; no incidents. Revenue chart is in review.
+Hiring: one backend engineer accepted, starts in January.
+Risk: the payments provider deprecates their v1 API on 31 January and we still call it from the refund job.
+Risk: two people on leave next week, so the dashboard work may slip by a few days.

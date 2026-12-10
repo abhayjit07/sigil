@@ -1,0 +1,4 @@
+Week 50. Passkey sign-in rolled out to all users. Refund API merged behind a flag.
+Load test of the search API: p95 down from 2.4 s to 0.9 s after caching the synonym dictionary.
+Risk: the refund dashboard depends on a data export that is still manual.
+Risk: holiday freeze starts 18 December; anything not merged by then waits until January.

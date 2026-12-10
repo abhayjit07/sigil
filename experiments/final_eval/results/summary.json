@@ -1,0 +1,3468 @@
+{
+ "authoring": [
+  {
+   "id": "H00",
+   "subagent_tokens": 78755,
+   "tool_uses": 9,
+   "duration_ms": 148993,
+   "validation_runs": 2,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Used one linear pipeline where draft_response picks the output format from the request type instead of a BRANCH to separate per-type nodes, and added a code step that saves the answer to a markdown file so there is an explicit written deliverable.",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "first_run": "VALID with 1 G6_ENV finding (unguarded write in save_response); wrapped in try/except OSError",
+   "ir_sha256": "6fcf8b022a9f1b8c288a8b231c1dd9d0dd62f330404e7f7dda2d977aeef5c270",
+   "nodes": 10,
+   "model_nodes": 5,
+   "tools": 4,
+   "effect_src": {
+    "default": 6,
+    "declared": 4,
+    "inferred": 2
+   }
+  },
+  {
+   "subagent_tokens": 60030,
+   "tool_uses": 5,
+   "duration_ms": 63783,
+   "validation_runs": 1,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Code computes the verdict from the security pass's bullets (failing safe to REQUEST CHANGES on unbulleted risk text), pass independence is enforced with forbid_flow constraints, and the three passes are chained in sequence rather than wrapped in a PARALLEL block.",
+   "id": "S01",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "ir_sha256": "c8b4bdf7addd7ad2003f61428af475c662463614963e0c33d15d7bb2a160821c",
+   "nodes": 9,
+   "model_nodes": 3,
+   "tools": 5,
+   "effect_src": {
+    "declared": 5,
+    "default": 4,
+    "builtin": 1
+   }
+  },
+  {
+   "id": "S02",
+   "subagent_tokens": 63073,
+   "tool_uses": 8,
+   "duration_ms": 56616,
+   "validation_runs": 1,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Section order and the conditional Upgrade notes are built in a code COMPUTE tool rather than a model call, and the three extractions are separate EXTRACT nodes that each read only commits_text so effect analysis can run them in parallel (R5).",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "first_run": "removed a 'surface: COMPUTE' line before the first run (guide allows only OBSERVE/ACT\u00b7artifact)",
+   "ir_sha256": "75b06c695b853e1c66e8f89e6f61fc64c166e1f2722105aad913e7c7c531184c",
+   "nodes": 8,
+   "model_nodes": 4,
+   "tools": 3,
+   "effect_src": {
+    "declared": 3,
+    "default": 5
+   }
+  },
+  {
+   "id": "S03",
+   "subagent_tokens": 61004,
+   "tool_uses": 5,
+   "duration_ms": 74921,
+   "validation_runs": 2,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "I located the notes file with a code tool instead of the task-filename fallback, because 'Summarize' is not one of the fallback's read verbs, and I enforced the 120-word cap and '# ' title in a COMPUTE step after the GENERATE.",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "first_run": "VALID with 3 G6_ENV findings (write-mode open() flagged); wrapped writes in try/except OSError",
+   "ir_sha256": "7fe5c040a8ceb42cc9340a087c8dc47db31ed98232b48a19ee43aaa8b0219786",
+   "nodes": 9,
+   "model_nodes": 1,
+   "tools": 7,
+   "effect_src": {
+    "declared": 7,
+    "default": 2,
+    "inferred": 6
+   }
+  },
+  {
+   "id": "S04",
+   "subagent_tokens": 62670,
+   "tool_uses": 6,
+   "duration_ms": 66790,
+   "validation_runs": 1,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Each shell command became its own read-only OBSERVE node with an fs:read effect, the counting and report formatting are done in code, and only the one-sentence assessment is left to the model (GENERATE).",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "ir_sha256": "83157e78c9fb17cde31e02ff3f2bd3a7e6c13e7f7f2f9ab1423822f7ca31e0eb",
+   "nodes": 8,
+   "model_nodes": 1,
+   "tools": 6,
+   "effect_src": {
+    "declared": 6,
+    "inferred": 2,
+    "default": 2,
+    "builtin": 1
+   }
+  },
+  {
+   "subagent_tokens": 64063,
+   "tool_uses": 5,
+   "duration_ms": 76414,
+   "validation_runs": 1,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Each of the four audit steps is a single ACT code tool that computes its value and does its own read-modify-write of audit.json, with the log path as a typed carry so the declared fs:write(audit_path) effects make the four steps conflict and keep them sequential.",
+   "id": "S05",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "ir_sha256": "896ebde7688fb19838020042aad148c97008ef40e15e07a07c860ecf0c4a3f5a",
+   "nodes": 8,
+   "model_nodes": 0,
+   "tools": 7,
+   "effect_src": {
+    "declared": 15,
+    "default": 1
+   }
+  },
+  {
+   "subagent_tokens": 62415,
+   "tool_uses": 4,
+   "duration_ms": 66563,
+   "validation_runs": 1,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Bound minutes.md through a code-produced minutes_path carry so both append ACTs declare the same fs:write effect (keeping them ordered), added a code step to find the notes filename because the task has no read verb, and stated Decisions-before-Action-items as a require_before constraint.",
+   "id": "S06",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "ir_sha256": "dfc157a235e1b5e13876339ecdfc59210fbfbf06552899902b85a4825dd3012a",
+   "nodes": 8,
+   "model_nodes": 2,
+   "tools": 4,
+   "effect_src": {
+    "declared": 5,
+    "default": 3,
+    "inferred": 2
+   }
+  },
+  {
+   "id": "S07",
+   "subagent_tokens": 64798,
+   "tool_uses": 6,
+   "duration_ms": 87945,
+   "validation_runs": 2,
+   "final": "VALID",
+   "findings_left": 0,
+   "first_run": "3 G6_ENV findings (filename lookups invented defaults); fixed by returning an empty sentinel",
+   "notes": "Because the summary and keywords files may be the same file, I declared separate fs:write effects on the two append nodes and also added a require_before constraint (R7) so the summary is always appended first, and I changed the filename lookups to return an empty sentinel instead of a made-up default after the first run flagged it (G6_ENV).",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "ir_sha256": "82e0f8f774400f3f6a5bfbb9974d70aaca597edb96d148c7636951683d088471",
+   "nodes": 9,
+   "model_nodes": 2,
+   "tools": 6,
+   "effect_src": {
+    "declared": 6,
+    "default": 3,
+    "inferred": 2
+   }
+  },
+  {
+   "id": "S08",
+   "subagent_tokens": 60499,
+   "tool_uses": 5,
+   "duration_ms": 49929,
+   "validation_runs": 1,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Kept the skill's shell commands as command tools that all write triage.txt, and kept them in order with declared fs:write(triage.txt) effects, status carries passed from one step to the next, and require_before constraints.",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "ir_sha256": "e7d58c0a6915d985419af8cc44b3b1d57af1d720744c88238fa11fb48650edd5",
+   "nodes": 6,
+   "model_nodes": 0,
+   "tools": 5,
+   "effect_src": {
+    "declared": 8,
+    "default": 1
+   }
+  },
+  {
+   "id": "S09",
+   "subagent_tokens": 61713,
+   "tool_uses": 6,
+   "duration_ms": 69300,
+   "validation_runs": 2,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "Hardcoded the output names settings.json and changelog_stats.txt in custom write tools rather than using the builtin write_file, because the task-filename fallback would have picked settings.yaml as the write destination.",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "first_run": "VALID with 3 G6_ENV findings (no error handling around YAML parse and writes); added try blocks",
+   "ir_sha256": "06671df1ea15beb222059ca3a3dff132927b3d881e276db9daafcd500faa1ee1",
+   "nodes": 8,
+   "model_nodes": 0,
+   "tools": 7,
+   "effect_src": {
+    "declared": 7,
+    "default": 1
+   }
+  },
+  {
+   "id": "S10",
+   "subagent_tokens": 61348,
+   "tool_uses": 7,
+   "duration_ms": 57110,
+   "validation_runs": 2,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "I enforced the save-before-announce rule three ways (announce reads the save step's report_file output, a require_before constraint, and a file-exists check in the announce tool) and declared fs effects that overlap on status_report.md so the two writes cannot run in parallel.",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "first_run": "VALID with 1 G6_ENV finding (unguarded open() in save_report); wrapped in try/except",
+   "ir_sha256": "838dae00feb766b665f708e8a9f38eae8f4ac3466772e78cf0d1566ac30aca79",
+   "nodes": 5,
+   "model_nodes": 1,
+   "tools": 3,
+   "effect_src": {
+    "declared": 4,
+    "default": 2,
+    "inferred": 1
+   }
+  },
+  {
+   "id": "S11",
+   "subagent_tokens": 60400,
+   "tool_uses": 5,
+   "duration_ms": 45800,
+   "validation_runs": 1,
+   "final": "VALID",
+   "findings_left": 0,
+   "notes": "I put the severity-to-response-time mapping in a pure code tool rather than leaving it to the model's draft, so the reply states the exact time the skill gives for each severity.",
+   "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+   "ir_sha256": "f12448a63e084b62dbd08d6eebc0db9fc6d59192f44f0dea748d046491ea5be3",
+   "nodes": 7,
+   "model_nodes": 3,
+   "tools": 3,
+   "effect_src": {
+    "declared": 3,
+    "default": 4
+   }
+  }
+ ],
+ "static": [
+  {
+   "id": "H00",
+   "upstream_advisory": [
+    [
+     "classify_request",
+     "identify_audience",
+     "identify_scope"
+    ],
+    [
+     "verify_response",
+     "save"
+    ]
+   ],
+   "carries": [
+    [
+     "classify_request",
+     "identify_audience",
+     "identify_scope"
+    ],
+    [
+     "verify_response",
+     "save"
+    ]
+   ],
+   "effects": [
+    [
+     "classify_request",
+     "identify_audience",
+     "identify_scope"
+    ],
+    [
+     "verify_response",
+     "save"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "classify_request",
+     "identify_audience",
+     "identify_scope"
+    ],
+    [
+     "verify_response",
+     "save"
+    ]
+   ],
+   "analysis_ms": 3.41,
+   "lowering_ms": 20.7
+  },
+  {
+   "id": "H00r",
+   "upstream_advisory": [
+    [
+     "classify_request",
+     "identify_scope"
+    ],
+    [
+     "emit_review",
+     "emit_technical_assessment"
+    ]
+   ],
+   "carries": [
+    [
+     "classify_request",
+     "identify_scope"
+    ],
+    [
+     "emit_review",
+     "emit_technical_assessment"
+    ]
+   ],
+   "effects": [
+    [
+     "classify_request",
+     "identify_scope"
+    ],
+    [
+     "emit_review",
+     "emit_technical_assessment"
+    ]
+   ],
+   "guarded_heads": [
+    "emit_review"
+   ],
+   "inference_only": null,
+   "analysis_ms": 0.91,
+   "lowering_ms": 15.4
+  },
+  {
+   "id": "M1",
+   "upstream_advisory": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ],
+    [
+     "fingerprint",
+     "count_rows",
+     "record_header",
+     "count_empty_cells",
+     "report_keys"
+    ]
+   ],
+   "carries": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ],
+    [
+     "fingerprint",
+     "count_rows",
+     "record_header",
+     "count_empty_cells",
+     "report_keys"
+    ]
+   ],
+   "effects": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ]
+   ],
+   "analysis_ms": 2.88,
+   "lowering_ms": 17.1
+  },
+  {
+   "id": "R_contact",
+   "upstream_advisory": [
+    [
+     "build_row",
+     "extract_path"
+    ]
+   ],
+   "carries": [
+    [
+     "build_row",
+     "extract_path"
+    ]
+   ],
+   "effects": [
+    [
+     "build_row",
+     "extract_path"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": null,
+   "analysis_ms": 0.91,
+   "lowering_ms": 7.1
+  },
+  {
+   "id": "R_csv",
+   "upstream_advisory": [],
+   "carries": [],
+   "effects": [],
+   "guarded_heads": [],
+   "inference_only": null,
+   "analysis_ms": 3.21,
+   "lowering_ms": 24.5
+  },
+  {
+   "id": "R_grep",
+   "upstream_advisory": [
+    [
+     "extract_path",
+     "extract_pattern"
+    ]
+   ],
+   "carries": [
+    [
+     "extract_path",
+     "extract_pattern"
+    ]
+   ],
+   "effects": [
+    [
+     "extract_path",
+     "extract_pattern"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": null,
+   "analysis_ms": 0.48,
+   "lowering_ms": 12.0
+  },
+  {
+   "id": "R_wp",
+   "upstream_advisory": [
+    [
+     "verify",
+     "save"
+    ]
+   ],
+   "carries": [
+    [
+     "verify",
+     "save"
+    ]
+   ],
+   "effects": [
+    [
+     "verify",
+     "save"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": null,
+   "analysis_ms": 0.88,
+   "lowering_ms": 7.3
+  },
+  {
+   "id": "S01",
+   "upstream_advisory": [
+    [
+     "security_pass",
+     "readability_pass",
+     "coverage_pass"
+    ]
+   ],
+   "carries": [
+    [
+     "security_pass",
+     "readability_pass",
+     "coverage_pass"
+    ]
+   ],
+   "effects": [
+    [
+     "security_pass",
+     "readability_pass",
+     "coverage_pass"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "security_pass",
+     "readability_pass",
+     "coverage_pass"
+    ]
+   ],
+   "analysis_ms": 1.7,
+   "lowering_ms": 18.8
+  },
+  {
+   "id": "S02",
+   "upstream_advisory": [
+    [
+     "extract_features",
+     "extract_fixes",
+     "extract_breaking"
+    ]
+   ],
+   "carries": [
+    [
+     "extract_features",
+     "extract_fixes",
+     "extract_breaking"
+    ]
+   ],
+   "effects": [
+    [
+     "extract_features",
+     "extract_fixes",
+     "extract_breaking"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "extract_features",
+     "extract_fixes",
+     "extract_breaking"
+    ]
+   ],
+   "analysis_ms": 1.59,
+   "lowering_ms": 17.0
+  },
+  {
+   "id": "S03",
+   "upstream_advisory": [
+    [
+     "write_md",
+     "write_txt",
+     "write_html"
+    ]
+   ],
+   "carries": [
+    [
+     "write_md",
+     "write_txt",
+     "write_html"
+    ]
+   ],
+   "effects": [],
+   "guarded_heads": [],
+   "inference_only": [],
+   "analysis_ms": 2.97,
+   "lowering_ms": 18.1
+  },
+  {
+   "id": "S04",
+   "upstream_advisory": [
+    [
+     "count_lines",
+     "count_todos",
+     "list_tests"
+    ]
+   ],
+   "carries": [
+    [
+     "count_lines",
+     "count_todos",
+     "list_tests"
+    ]
+   ],
+   "effects": [
+    [
+     "count_lines",
+     "count_todos",
+     "list_tests"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "count_lines",
+     "count_todos",
+     "list_tests"
+    ]
+   ],
+   "analysis_ms": 2.24,
+   "lowering_ms": 19.5
+  },
+  {
+   "id": "S05",
+   "upstream_advisory": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ],
+    [
+     "fingerprint",
+     "count_rows",
+     "record_header",
+     "count_empty_cells",
+     "report_keys"
+    ]
+   ],
+   "carries": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ],
+    [
+     "fingerprint",
+     "count_rows",
+     "record_header",
+     "count_empty_cells",
+     "report_keys"
+    ]
+   ],
+   "effects": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "locate_dataset",
+     "locate_audit_log"
+    ]
+   ],
+   "analysis_ms": 2.74,
+   "lowering_ms": 17.0
+  },
+  {
+   "id": "S06",
+   "upstream_advisory": [
+    [
+     "locate_notes",
+     "locate_minutes"
+    ],
+    [
+     "append_decisions",
+     "write_action_items"
+    ]
+   ],
+   "carries": [
+    [
+     "locate_notes",
+     "locate_minutes"
+    ],
+    [
+     "append_decisions",
+     "write_action_items"
+    ]
+   ],
+   "effects": [
+    [
+     "locate_notes",
+     "locate_minutes"
+    ],
+    [
+     "append_decisions",
+     "write_action_items"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "locate_notes",
+     "locate_minutes"
+    ],
+    [
+     "append_decisions",
+     "write_action_items"
+    ]
+   ],
+   "analysis_ms": 1.63,
+   "lowering_ms": 11.5
+  },
+  {
+   "id": "S07",
+   "upstream_advisory": [
+    [
+     "read_article",
+     "find_summary",
+     "find_keywords"
+    ],
+    [
+     "write_summary",
+     "extract_keywords"
+    ],
+    [
+     "write_summary_section",
+     "write_keywords_section"
+    ]
+   ],
+   "carries": [
+    [
+     "read_article",
+     "find_summary",
+     "find_keywords"
+    ],
+    [
+     "write_summary",
+     "extract_keywords"
+    ],
+    [
+     "write_summary_section",
+     "write_keywords_section"
+    ]
+   ],
+   "effects": [
+    [
+     "read_article",
+     "find_summary",
+     "find_keywords"
+    ],
+    [
+     "write_summary",
+     "extract_keywords"
+    ]
+   ],
+   "guarded_heads": [],
+   "inference_only": [
+    [
+     "read_article",
+     "find_summary",
+     "find_keywords"
+    ],
+    [
+     "write_summary",
+     "extract_keywords"
+    ]
+   ],
+   "analysis_ms": 2.5,
+   "lowering_ms": 16.6
+  },
+  {
+   "id": "S08",
+   "upstream_advisory": [],
+   "carries": [],
+   "effects": [],
+   "guarded_heads": [],
+   "inference_only": [],
+   "analysis_ms": 0.62,
+   "lowering_ms": 8.7
+  },
+  {
+   "id": "S09",
+   "upstream_advisory": [
+    [
+     "write_settings",
+     "read_changelog_md"
+    ]
+   ],
+   "carries": [
+    [
+     "write_settings",
+     "read_changelog_md"
+    ]
+   ],
+   "effects": [
+    [
+     "write_settings",
+     "read_changelog_md"
+    ]
+   ],
+   "guarded_heads": [
+    "write_settings"
+   ],
+   "inference_only": [
+    [
+     "write_settings",
+     "read_changelog_md"
+    ]
+   ],
+   "analysis_ms": 1.1,
+   "lowering_ms": 12.2
+  },
+  {
+   "id": "S10",
+   "upstream_advisory": [],
+   "carries": [],
+   "effects": [],
+   "guarded_heads": [],
+   "inference_only": [],
+   "analysis_ms": 0.68,
+   "lowering_ms": 7.6
+  },
+  {
+   "id": "S11",
+   "upstream_advisory": [],
+   "carries": [],
+   "effects": [],
+   "guarded_heads": [],
+   "inference_only": [],
+   "analysis_ms": 0.74,
+   "lowering_ms": 13.8
+  }
+ ],
+ "oracle_totals": {
+  "tc": 26,
+  "up_bad": 21,
+  "car_bad": 21,
+  "eff_bad": 0,
+  "ind": 30,
+  "car_par": 25,
+  "eff_par": 22,
+  "inf_par": 17,
+  "ind_stripped": 25,
+  "eff_par_stripped_ir": 17
+ },
+ "constraints": [
+  {
+   "id": "H00",
+   "constraints": 3,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "H00r",
+   "constraints": 0,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "M1",
+   "constraints": 1,
+   "carries": [
+    "report_after_updates"
+   ],
+   "effects": []
+  },
+  {
+   "id": "R_contact",
+   "constraints": 0,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "R_wp",
+   "constraints": 0,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S01",
+   "constraints": 2,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S02",
+   "constraints": 1,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S03",
+   "constraints": 0,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S04",
+   "constraints": 2,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S05",
+   "constraints": 1,
+   "carries": [
+    "report_after_updates"
+   ],
+   "effects": []
+  },
+  {
+   "id": "S05s",
+   "constraints": 1,
+   "carries": [
+    "report_after_updates"
+   ],
+   "effects": []
+  },
+  {
+   "id": "S06",
+   "constraints": 1,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S07",
+   "constraints": 1,
+   "carries": [
+    "summary_first"
+   ],
+   "effects": []
+  },
+  {
+   "id": "S08",
+   "constraints": 3,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S09",
+   "constraints": 0,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S10",
+   "constraints": 1,
+   "carries": [],
+   "effects": []
+  },
+  {
+   "id": "S11",
+   "constraints": 1,
+   "carries": [],
+   "effects": []
+  }
+ ],
+ "replay": [
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 53.838,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 53.83,
+   "max": 53.849
+  },
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 53.836,
+   "speedup": 1.0000371498625455,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 53.834,
+   "max": 53.849
+  },
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 50.974,
+   "speedup": 1.0561855063365637,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 50.97,
+   "max": 50.976
+  },
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 50.979,
+   "speedup": 1.056081916083093,
+   "ideal": 1.056753417842239,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 50.971,
+   "max": 50.983
+  },
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 60.365,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 60.357,
+   "max": 60.371
+  },
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 60.359,
+   "speedup": 1.0000994052254013,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 60.353,
+   "max": 60.371
+  },
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 57.762,
+   "speedup": 1.0450642290779406,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 57.76,
+   "max": 57.766
+  },
+  {
+   "differs": {},
+   "id": "H00",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 57.755,
+   "speedup": 1.0451908925634144,
+   "ideal": 1.0455229511158015,
+   "correct": 5,
+   "calls": [
+    5
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 57.746,
+   "max": 57.762
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 17.088,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 17.076,
+   "max": 17.099
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 17.084,
+   "speedup": 1.000234137204402,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 17.08,
+   "max": 17.096
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 15.728,
+   "speedup": 1.08646998982706,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 15.725,
+   "max": 15.738
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 15.726,
+   "speedup": 1.0866081648225867,
+   "ideal": 1.0879489006433056,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {
+    "parallel": 5
+   },
+   "errors": [],
+   "min": 15.725,
+   "max": 15.731
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 30.333,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 30.331,
+   "max": 30.336
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 30.334,
+   "speedup": 0.9999670336915671,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 30.329,
+   "max": 30.342
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 28.948,
+   "speedup": 1.0478444106674036,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 28.937,
+   "max": 28.956
+  },
+  {
+   "differs": {},
+   "id": "H00r",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 28.951,
+   "speedup": 1.0477358295050256,
+   "ideal": 1.0491256310901387,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {
+    "parallel": 5
+   },
+   "errors": [],
+   "min": 28.948,
+   "max": 28.968
+  },
+  {
+   "differs": {},
+   "id": "M1",
+   "task": 0,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.2785,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.277,
+   "max": 0.3
+  },
+  {
+   "differs": {},
+   "id": "M1",
+   "task": 0,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.2825,
+   "speedup": 0.985840707964602,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.276,
+   "max": 0.392
+  },
+  {
+   "differs": {
+    "audit.json": 6
+   },
+   "id": "M1",
+   "task": 0,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.2875,
+   "speedup": 0.9686956521739132,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [
+    "JSONDecodeError: Extra data: line 10 column 5 (char 98)",
+    "JSONDecodeError: Extra data: line 8 column 2 (char 75)"
+   ],
+   "min": 0.279,
+   "max": 0.325
+  },
+  {
+   "differs": {},
+   "id": "M1",
+   "task": 0,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.282,
+   "speedup": 0.9875886524822697,
+   "ideal": 1.0030239787961817,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.278,
+   "max": 0.316
+  },
+  {
+   "differs": {},
+   "id": "M1",
+   "task": 1,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.2815,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.277,
+   "max": 0.299
+  },
+  {
+   "differs": {},
+   "id": "M1",
+   "task": 1,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.293,
+   "speedup": 0.9607508532423208,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.279,
+   "max": 0.325
+  },
+  {
+   "differs": {
+    "audit.json": 2
+   },
+   "id": "M1",
+   "task": 1,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.302,
+   "speedup": 0.9321192052980132,
+   "ideal": null,
+   "correct": 17,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [
+    "JSONDecodeError: Extra data: line 10 column 2 (char 116)"
+   ],
+   "min": 0.29,
+   "max": 0.342
+  },
+  {
+   "differs": {},
+   "id": "M1",
+   "task": 1,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.2895,
+   "speedup": 0.9723661485319516,
+   "ideal": 1.0029977796903138,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.283,
+   "max": 0.356
+  },
+  {
+   "differs": {},
+   "id": "R_grep",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 4.933,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.933,
+   "max": 4.937
+  },
+  {
+   "differs": {},
+   "id": "R_grep",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 4.939,
+   "speedup": 0.99878517918607,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.929,
+   "max": 4.942
+  },
+  {
+   "differs": {},
+   "id": "R_grep",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 3.854,
+   "speedup": 1.2799688635184223,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.849,
+   "max": 3.859
+  },
+  {
+   "differs": {},
+   "id": "R_grep",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 3.854,
+   "speedup": 1.2799688635184223,
+   "ideal": 1.288858135394834,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.853,
+   "max": 3.86
+  },
+  {
+   "differs": {},
+   "id": "R_wp",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 23.358,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 23.356,
+   "max": 23.358
+  },
+  {
+   "differs": {},
+   "id": "R_wp",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 23.357,
+   "speedup": 1.0000428137175152,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 23.352,
+   "max": 23.359
+  },
+  {
+   "differs": {},
+   "id": "R_wp",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 23.358,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 23.357,
+   "max": 23.364
+  },
+  {
+   "differs": {},
+   "id": "R_wp",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 23.361,
+   "speedup": 0.9998715808398613,
+   "ideal": 1.0001370420670603,
+   "correct": 5,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 23.357,
+   "max": 23.367
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 17.344,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 17.341,
+   "max": 17.351
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 17.345,
+   "speedup": 0.9999423464975499,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 17.343,
+   "max": 17.352
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 6.207,
+   "speedup": 2.794264540035444,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 6.195,
+   "max": 6.217
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 6.206,
+   "speedup": 2.794714792136642,
+   "ideal": 2.803853898758208,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 6.204,
+   "max": 6.211
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 17.239,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 17.238,
+   "max": 17.245
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 17.242,
+   "speedup": 0.9998260062637745,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 17.237,
+   "max": 17.243
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 8.504,
+   "speedup": 2.0271636876763877,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 8.503,
+   "max": 8.512
+  },
+  {
+   "differs": {},
+   "id": "S01",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 8.508,
+   "speedup": 2.0262106252938414,
+   "ideal": 2.0318204868154157,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 8.502,
+   "max": 8.508
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 8.39,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 8.387,
+   "max": 8.401
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 8.388,
+   "speedup": 1.0002384358607534,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 8.381,
+   "max": 8.391
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 4.381,
+   "speedup": 1.915087879479571,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.375,
+   "max": 4.386
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 4.384,
+   "speedup": 1.9137773722627738,
+   "ideal": 1.9228208152855857,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.38,
+   "max": 4.388
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 8.05,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 8.041,
+   "max": 8.059
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 8.052,
+   "speedup": 0.999751614505713,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 8.045,
+   "max": 8.06
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 4.38,
+   "speedup": 1.8378995433789957,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.375,
+   "max": 4.386
+  },
+  {
+   "differs": {},
+   "id": "S02",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 4.379,
+   "speedup": 1.8383192509705415,
+   "ideal": 1.8489661410841165,
+   "correct": 5,
+   "calls": [
+    4
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.375,
+   "max": 4.382
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 2.275,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.272,
+   "max": 2.279
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 2.277,
+   "speedup": 0.9991216512955643,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.272,
+   "max": 2.279
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 2.279,
+   "speedup": 0.9982448442299254,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.275,
+   "max": 2.282
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 2.281,
+   "speedup": 0.9973695747479174,
+   "ideal": 1.0,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.276,
+   "max": 2.283
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 2.843,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.838,
+   "max": 2.848
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 2.846,
+   "speedup": 0.9989458889669711,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.845,
+   "max": 2.862
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 2.845,
+   "speedup": 0.9992970123022846,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.843,
+   "max": 2.848
+  },
+  {
+   "differs": {},
+   "id": "S03",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 2.843,
+   "speedup": 1.0,
+   "ideal": 1.0,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.841,
+   "max": 2.846
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 1.598,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.585,
+   "max": 1.604
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 1.601,
+   "speedup": 0.9981261711430357,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.597,
+   "max": 1.662
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 1.599,
+   "speedup": 0.9993746091307067,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.595,
+   "max": 1.6
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 1.597,
+   "speedup": 1.0006261740763933,
+   "ideal": 1.0082170685913179,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.596,
+   "max": 1.602
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 1.711,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.708,
+   "max": 1.713
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 1.714,
+   "speedup": 0.9982497082847142,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.71,
+   "max": 1.717
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 1.708,
+   "speedup": 1.0017564402810306,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.707,
+   "max": 1.711
+  },
+  {
+   "differs": {},
+   "id": "S04",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 1.709,
+   "speedup": 1.0011702750146285,
+   "ideal": 1.0074789946125717,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.706,
+   "max": 1.724
+  },
+  {
+   "differs": {},
+   "id": "S05",
+   "task": 0,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.285,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.279,
+   "max": 0.336
+  },
+  {
+   "differs": {},
+   "id": "S05",
+   "task": 0,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.2835,
+   "speedup": 1.0052910052910053,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.28,
+   "max": 0.321
+  },
+  {
+   "differs": {
+    "audit.json": 6
+   },
+   "id": "S05",
+   "task": 0,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.3035,
+   "speedup": 0.9390444810543657,
+   "ideal": null,
+   "correct": 12,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [
+    "JSONDecodeError: Extra data: line 10 column 5 (char 98)",
+    "JSONDecodeError: Extra data: line 3 column 3 (char 21)"
+   ],
+   "min": 0.288,
+   "max": 0.336
+  },
+  {
+   "differs": {},
+   "id": "S05",
+   "task": 0,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.287,
+   "speedup": 0.9930313588850174,
+   "ideal": 1.0027131488164263,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.283,
+   "max": 0.327
+  },
+  {
+   "differs": {},
+   "id": "S05",
+   "task": 1,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.284,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.276,
+   "max": 0.363
+  },
+  {
+   "differs": {},
+   "id": "S05",
+   "task": 1,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.2805,
+   "speedup": 1.012477718360071,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.277,
+   "max": 0.283
+  },
+  {
+   "differs": {
+    "audit.json": 4
+   },
+   "id": "S05",
+   "task": 1,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.293,
+   "speedup": 0.9692832764505119,
+   "ideal": null,
+   "correct": 13,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [
+    "JSONDecodeError: Extra data: line 11 column 5 (char 121)",
+    "JSONDecodeError: Extra data: line 3 column 3 (char 21)"
+   ],
+   "min": 0.285,
+   "max": 0.297
+  },
+  {
+   "differs": {},
+   "id": "S05",
+   "task": 1,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.282,
+   "speedup": 1.0070921985815602,
+   "ideal": 1.0035278996974837,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.278,
+   "max": 0.298
+  },
+  {
+   "differs": {},
+   "id": "S05s",
+   "task": 0,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.545,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.519,
+   "max": 0.566
+  },
+  {
+   "differs": {},
+   "id": "S05s",
+   "task": 0,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.537,
+   "speedup": 1.0148975791433892,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.516,
+   "max": 0.552
+  },
+  {
+   "differs": {
+    "audit.json": 18
+   },
+   "id": "S05s",
+   "task": 0,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.3475,
+   "speedup": 1.5683453237410074,
+   "ideal": null,
+   "correct": 0,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [
+    "JSONDecodeError: Extra data: line 3 column 3 (char 21)"
+   ],
+   "min": 0.34,
+   "max": 0.367
+  },
+  {
+   "differs": {},
+   "id": "S05s",
+   "task": 0,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.543,
+   "speedup": 1.003683241252302,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.528,
+   "max": 0.561
+  },
+  {
+   "differs": {},
+   "id": "S05s",
+   "task": 1,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.534,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.516,
+   "max": 0.562
+  },
+  {
+   "differs": {},
+   "id": "S05s",
+   "task": 1,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.5335000000000001,
+   "speedup": 1.000937207122774,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.525,
+   "max": 0.545
+  },
+  {
+   "differs": {
+    "audit.json": 14
+   },
+   "id": "S05s",
+   "task": 1,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.3605,
+   "speedup": 1.4812760055478504,
+   "ideal": null,
+   "correct": 0,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [
+    "JSONDecodeError: Extra data: line 3 column 3 (char 21)",
+    "JSONDecodeError: Extra data: line 9 column 3 (char 99)"
+   ],
+   "min": 0.336,
+   "max": 0.379
+  },
+  {
+   "differs": {},
+   "id": "S05s",
+   "task": 1,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.54,
+   "speedup": 0.9888888888888889,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.523,
+   "max": 0.558
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 0,
+   "config": "upstream",
+   "runs": 10,
+   "median": 4.194,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.193,
+   "max": 4.197
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 0,
+   "config": "seq",
+   "runs": 10,
+   "median": 4.194,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.191,
+   "max": 4.198
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 0,
+   "config": "carries",
+   "runs": 10,
+   "median": 4.1965,
+   "speedup": 0.9994042654593113,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.193,
+   "max": 4.2
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 0,
+   "config": "effects",
+   "runs": 10,
+   "median": 4.196,
+   "speedup": 0.9995233555767398,
+   "ideal": 1.0010978075914716,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.192,
+   "max": 4.199
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 1,
+   "config": "upstream",
+   "runs": 10,
+   "median": 3.498,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.495,
+   "max": 3.502
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 1,
+   "config": "seq",
+   "runs": 10,
+   "median": 3.4995000000000003,
+   "speedup": 0.9995713673381912,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.497,
+   "max": 3.505
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 1,
+   "config": "carries",
+   "runs": 10,
+   "median": 3.5039999999999996,
+   "speedup": 0.9982876712328769,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.491,
+   "max": 3.538
+  },
+  {
+   "differs": {},
+   "id": "S06",
+   "task": 1,
+   "config": "effects",
+   "runs": 10,
+   "median": 3.4985,
+   "speedup": 0.9998570816064029,
+   "ideal": 1.001308895129028,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.494,
+   "max": 3.503
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 0,
+   "config": "upstream",
+   "runs": 10,
+   "median": 4.0,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.995,
+   "max": 4.011
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 0,
+   "config": "seq",
+   "runs": 10,
+   "median": 3.997,
+   "speedup": 1.0007505629221918,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.995,
+   "max": 3.998
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 0,
+   "config": "carries",
+   "runs": 10,
+   "median": 2.518,
+   "speedup": 1.5885623510722797,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.516,
+   "max": 2.522
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 0,
+   "config": "effects",
+   "runs": 10,
+   "median": 2.519,
+   "speedup": 1.5879317189360858,
+   "ideal": 1.5969228539642566,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.515,
+   "max": 2.52
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 1,
+   "config": "upstream",
+   "runs": 10,
+   "median": 4.3985,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.396,
+   "max": 4.402
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 1,
+   "config": "seq",
+   "runs": 10,
+   "median": 4.4005,
+   "speedup": 0.9995455061924782,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.397,
+   "max": 4.413
+  },
+  {
+   "differs": {
+    "report": 7,
+    "digest.md": 7
+   },
+   "id": "S07",
+   "task": 1,
+   "config": "carries",
+   "runs": 10,
+   "median": 2.453,
+   "speedup": 1.7931104769669794,
+   "ideal": null,
+   "correct": 3,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.451,
+   "max": 2.456
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 1,
+   "config": "effects",
+   "runs": 10,
+   "median": 2.4530000000000003,
+   "speedup": 1.7931104769669792,
+   "ideal": 1.8077255696690229,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.441,
+   "max": 2.481
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 2,
+   "config": "upstream",
+   "runs": 10,
+   "median": 4.2925,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.286,
+   "max": 4.326
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 2,
+   "config": "seq",
+   "runs": 10,
+   "median": 4.2885,
+   "speedup": 1.000932727060744,
+   "ideal": null,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.281,
+   "max": 4.295
+  },
+  {
+   "differs": {
+    "report": 6,
+    "out/digest.md": 6
+   },
+   "id": "S07",
+   "task": 2,
+   "config": "carries",
+   "runs": 10,
+   "median": 2.467,
+   "speedup": 1.7399675719497367,
+   "ideal": null,
+   "correct": 4,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.462,
+   "max": 2.468
+  },
+  {
+   "differs": {},
+   "id": "S07",
+   "task": 2,
+   "config": "effects",
+   "runs": 10,
+   "median": 2.464,
+   "speedup": 1.742086038961039,
+   "ideal": 1.7480685440867427,
+   "correct": 10,
+   "calls": [
+    2
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 2.462,
+   "max": 2.475
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 0,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.1195,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.116,
+   "max": 0.128
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 0,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.117,
+   "speedup": 1.0213675213675213,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.114,
+   "max": 0.136
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 0,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.119,
+   "speedup": 1.004201680672269,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.116,
+   "max": 0.126
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 0,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.118,
+   "speedup": 1.0127118644067796,
+   "ideal": 1.0,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.116,
+   "max": 0.123
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 1,
+   "config": "upstream",
+   "runs": 20,
+   "median": 0.102,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.1,
+   "max": 0.109
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 1,
+   "config": "seq",
+   "runs": 20,
+   "median": 0.101,
+   "speedup": 1.0099009900990097,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.099,
+   "max": 0.105
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 1,
+   "config": "carries",
+   "runs": 20,
+   "median": 0.1025,
+   "speedup": 0.9951219512195122,
+   "ideal": null,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.101,
+   "max": 0.11
+  },
+  {
+   "differs": {},
+   "id": "S08",
+   "task": 1,
+   "config": "effects",
+   "runs": 20,
+   "median": 0.103,
+   "speedup": 0.9902912621359223,
+   "ideal": 1.0,
+   "correct": 20,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.101,
+   "max": 0.117
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 0.107,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.103,
+   "max": 0.195
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 0.135,
+   "speedup": 0.7925925925925925,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.113,
+   "max": 0.166
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 0.108,
+   "speedup": 0.9907407407407407,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.107,
+   "max": 0.111
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 0.113,
+   "speedup": 0.9469026548672566,
+   "ideal": 1.0812405126529985,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {
+    "parallel": 5
+   },
+   "errors": [],
+   "min": 0.107,
+   "max": 0.118
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 0.114,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.109,
+   "max": 0.155
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 0.106,
+   "speedup": 1.0754716981132075,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.104,
+   "max": 0.108
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 0.111,
+   "speedup": 1.027027027027027,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 0.106,
+   "max": 0.115
+  },
+  {
+   "differs": {},
+   "id": "S09",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 0.108,
+   "speedup": 1.0555555555555556,
+   "ideal": 1.087128576983782,
+   "correct": 5,
+   "calls": [
+    0
+   ],
+   "guard": {
+    "parallel": 5
+   },
+   "errors": [],
+   "min": 0.105,
+   "max": 0.117
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 3.225,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.225,
+   "max": 3.228
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 3.227,
+   "speedup": 0.9993802293151535,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.224,
+   "max": 3.229
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 3.228,
+   "speedup": 0.9990706319702601,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.227,
+   "max": 3.231
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 3.227,
+   "speedup": 0.9993802293151535,
+   "ideal": 1.0,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 3.225,
+   "max": 3.228
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 1.982,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.981,
+   "max": 1.986
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 1.983,
+   "speedup": 0.9994957135653051,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.981,
+   "max": 1.984
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 1.985,
+   "speedup": 0.9984886649874055,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.981,
+   "max": 1.989
+  },
+  {
+   "differs": {},
+   "id": "S10",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 1.988,
+   "speedup": 0.9969818913480886,
+   "ideal": 1.0,
+   "correct": 5,
+   "calls": [
+    1
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 1.985,
+   "max": 1.99
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 0,
+   "config": "upstream",
+   "runs": 5,
+   "median": 5.326,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 5.323,
+   "max": 5.335
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 0,
+   "config": "seq",
+   "runs": 5,
+   "median": 5.329,
+   "speedup": 0.9994370425971101,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 5.317,
+   "max": 5.333
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 0,
+   "config": "carries",
+   "runs": 5,
+   "median": 5.328,
+   "speedup": 0.9996246246246245,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 5.327,
+   "max": 5.333
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 0,
+   "config": "effects",
+   "runs": 5,
+   "median": 5.327,
+   "speedup": 0.9998122770790313,
+   "ideal": 1.0,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 5.32,
+   "max": 5.346
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 1,
+   "config": "upstream",
+   "runs": 5,
+   "median": 4.578,
+   "speedup": 1.0,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.568,
+   "max": 4.584
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 1,
+   "config": "seq",
+   "runs": 5,
+   "median": 4.583,
+   "speedup": 0.9989090115644774,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.574,
+   "max": 4.587
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 1,
+   "config": "carries",
+   "runs": 5,
+   "median": 4.588,
+   "speedup": 0.9978204010462075,
+   "ideal": null,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.578,
+   "max": 4.592
+  },
+  {
+   "differs": {},
+   "id": "S11",
+   "task": 1,
+   "config": "effects",
+   "runs": 5,
+   "median": 4.583,
+   "speedup": 0.9989090115644774,
+   "ideal": 1.0,
+   "correct": 5,
+   "calls": [
+    3
+   ],
+   "guard": {},
+   "errors": [],
+   "min": 4.569,
+   "max": 4.589
+  }
+ ],
+ "replay_summary": {
+  "upstream": {
+   "tasks": 33,
+   "runs": 310,
+   "correct": 310,
+   "tasks_wrong": 0,
+   "gmean": 1.0,
+   "gmean_model_stage": 1.0
+  },
+  "seq": {
+   "tasks": 33,
+   "runs": 310,
+   "correct": 310,
+   "tasks_wrong": 0,
+   "gmean": 0.9952172968853241,
+   "gmean_model_stage": 0.9999771225624108
+  },
+  "carries": {
+   "tasks": 33,
+   "runs": 310,
+   "correct": 229,
+   "tasks_wrong": 8,
+   "gmean": 1.1893796494378368,
+   "gmean_model_stage": 1.4360120825713667
+  },
+  "effects": {
+   "tasks": 33,
+   "runs": 310,
+   "correct": 310,
+   "tasks_wrong": 0,
+   "gmean": 1.1641789334718917,
+   "gmean_model_stage": 1.4361958078459958
+  }
+ },
+ "live": [
+  {
+   "id": "H00",
+   "task": 0,
+   "config": "upstream",
+   "median": 51.108999999999995,
+   "speedup": 1.0,
+   "times": [
+    48.748,
+    53.47
+   ]
+  },
+  {
+   "id": "H00",
+   "task": 0,
+   "config": "effects",
+   "median": 55.290000000000006,
+   "speedup": 0.9243805389763066,
+   "times": [
+    55.612,
+    54.968
+   ]
+  },
+  {
+   "id": "H00",
+   "task": 1,
+   "config": "upstream",
+   "median": 68.697,
+   "speedup": 1.0,
+   "times": [
+    71.87,
+    65.524
+   ]
+  },
+  {
+   "id": "H00",
+   "task": 1,
+   "config": "effects",
+   "median": 68.132,
+   "speedup": 1.0082927258850467,
+   "times": [
+    64.102,
+    72.162
+   ]
+  },
+  {
+   "id": "S01",
+   "task": 0,
+   "config": "upstream",
+   "median": 14.5755,
+   "speedup": 1.0,
+   "times": [
+    14.937,
+    14.214
+   ]
+  },
+  {
+   "id": "S01",
+   "task": 0,
+   "config": "effects",
+   "median": 5.5665,
+   "speedup": 2.618431689571544,
+   "times": [
+    5.735,
+    5.398
+   ]
+  },
+  {
+   "id": "S01",
+   "task": 1,
+   "config": "upstream",
+   "median": 15.6615,
+   "speedup": 1.0,
+   "times": [
+    14.806,
+    16.517
+   ]
+  },
+  {
+   "id": "S01",
+   "task": 1,
+   "config": "effects",
+   "median": 7.088,
+   "speedup": 2.2095795711060946,
+   "times": [
+    5.16,
+    9.016
+   ]
+  }
+ ]
+}

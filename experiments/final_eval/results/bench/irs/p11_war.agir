@@ -1,0 +1,44 @@
+---
+name: p11_war
+description: clobber overwrites x after count reads it
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P11WarAgent
+  carries:
+    task: { type: str, role: input }
+    x: { type: str, produced_by: seed }
+    n: { type: str, produced_by: count }
+nodes:
+  - { id: seed, type: COMPUTE, owner: code, reads: [task], writes: [x] }
+  - { id: count, type: COMPUTE, owner: code, reads: [x], writes: [n] }
+  - { id: clobber, type: COMPUTE, owner: code, reads: [task], writes: [x] }
+  - { id: done, type: RETURN, owner: code, reads: [n, x], writes: [] }
+edges:
+  - { from: seed, to: count }
+  - { from: count, to: clobber }
+  - { from: clobber, to: done }
+tools:
+  seed_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [seed]
+    body: |
+      return 'original'
+  count_fn:
+    sig: "(x: str) -> str"
+    surface: COMPUTE
+    serves: [count]
+    body: |
+      import time
+      time.sleep({DELAY})
+      return 'saw:' + x
+  clobber_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [clobber]
+    body: |
+      return 'clobbered'

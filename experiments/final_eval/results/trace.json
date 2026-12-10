@@ -1,0 +1,1364 @@
+[
+ {
+  "ir": "experiments/final_eval/irs/H00.agir",
+  "tool": "load_references",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/H00.agir",
+  "tool": "ensure_disclaimer",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/H00.agir",
+  "tool": "check_response",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/H00.agir",
+  "tool": "save_response",
+  "inferred": [
+   "fs:write(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "hipaa_compliance_response.md"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/M1.agir",
+  "tool": "find_dataset_file",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/M1.agir",
+  "tool": "audit_log_file",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/M1.agir",
+  "tool": "record_sha256",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_8su1jqcf/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_8su1jqcf/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_8su1jqcf/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/M1.agir",
+  "tool": "record_rows",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_27d1q6m1/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_27d1q6m1/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_27d1q6m1/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/M1.agir",
+  "tool": "record_columns",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_xi1u264z/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_xi1u264z/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_xi1u264z/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/M1.agir",
+  "tool": "record_empty_cells",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_h_uw6fiw/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_h_uw6fiw/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_h_uw6fiw/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/M1.agir",
+  "tool": "audit_keys",
+  "inferred": [
+   "fs:read(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_x7_jic6d/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S01.agir",
+  "tool": "find_diff_path",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S01.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_d45qtp2z/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S01.agir",
+  "tool": "decide_verdict",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S01.agir",
+  "tool": "assemble_review",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S01.agir",
+  "tool": "write_file",
+  "inferred": null,
+  "why": "dynamic builtin 'globals'",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_cxjg54ij"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_cxjg54ij/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S02.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_1gsrf3ha/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S02.agir",
+  "tool": "assemble_release_notes",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S02.agir",
+  "tool": "write_file",
+  "inferred": null,
+  "why": "dynamic builtin 'globals'",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_yvvioonb"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_yvvioonb/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S03.agir",
+  "tool": "find_notes_filename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S03.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_748nfcqo/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S03.agir",
+  "tool": "enforce_summary_shape",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S03.agir",
+  "tool": "export_markdown",
+  "inferred": [
+   "fs:write(export)",
+   "fs:write(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "export"
+   ],
+   [
+    "fs",
+    "write",
+    "export/summary.md"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S03.agir",
+  "tool": "export_text",
+  "inferred": [
+   "fs:write(export)",
+   "fs:write(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "export"
+   ],
+   [
+    "fs",
+    "write",
+    "export/summary.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S03.agir",
+  "tool": "export_html",
+  "inferred": [
+   "fs:write(export)",
+   "fs:write(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/Users/srisatyavinay/.pyenv/versions/3.13.5/lib/python3.13/html"
+   ],
+   [
+    "fs",
+    "write",
+    "export"
+   ],
+   [
+    "fs",
+    "write",
+    "export/summary.html"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S03.agir",
+  "tool": "report_paths",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S04.agir",
+  "tool": "summarize_stats",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S04.agir",
+  "tool": "assemble_report",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S04.agir",
+  "tool": "write_file",
+  "inferred": null,
+  "why": "dynamic builtin 'globals'",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_uakmr0ww"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_uakmr0ww/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S05.agir",
+  "tool": "find_dataset_file",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S05.agir",
+  "tool": "audit_log_file",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S05.agir",
+  "tool": "record_sha256",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_tycey785/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_tycey785/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_tycey785/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S05.agir",
+  "tool": "record_rows",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_stjxslim/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_stjxslim/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_stjxslim/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S05.agir",
+  "tool": "record_columns",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_owq0zu2a/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_owq0zu2a/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_owq0zu2a/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S05.agir",
+  "tool": "record_empty_cells",
+  "inferred": [
+   "fs:read(audit_path)",
+   "fs:read(dataset_path)",
+   "fs:write(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_zy82oeeh/audit_path.txt"
+   ],
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_zy82oeeh/dataset_path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_zy82oeeh/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S05.agir",
+  "tool": "audit_keys",
+  "inferred": [
+   "fs:read(audit_path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_u76z6j9j/audit_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "json input",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S06.agir",
+  "tool": "find_notes_filename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S06.agir",
+  "tool": "minutes_filename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S06.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_h_89tpy_/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S06.agir",
+  "tool": "append_section",
+  "inferred": [
+   "fs:write(*)",
+   "fs:read(path)",
+   "fs:write(path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_dg9f0qxa/path.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_dg9f0qxa"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_dg9f0qxa/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S07.agir",
+  "tool": "find_article_file",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S07.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_wuehbq9_/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S07.agir",
+  "tool": "find_summary_file",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S07.agir",
+  "tool": "find_keywords_file",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S07.agir",
+  "tool": "append_summary",
+  "inferred": [
+   "fs:write(*)",
+   "fs:read(summary_file)",
+   "fs:write(summary_file)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_fvc_cnk5/summary_file.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_fvc_cnk5"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_fvc_cnk5/summary_file.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S07.agir",
+  "tool": "append_keywords",
+  "inferred": [
+   "fs:write(*)",
+   "fs:read(keywords_file)",
+   "fs:write(keywords_file)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_qivm68ij/keywords_file.txt"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_qivm68ij"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_qivm68ij/keywords_file.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S08.agir",
+  "tool": "find_log_filename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S09.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_qa6snu43/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S09.agir",
+  "tool": "yaml_to_json",
+  "inferred": null,
+  "why": "unmodelled import 'yaml'",
+  "observed": [],
+  "error": "ModuleNotFoundError: No module named 'yaml'",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S09.agir",
+  "tool": "write_settings_json",
+  "inferred": [
+   "fs:write(settings.json)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "settings.json"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S09.agir",
+  "tool": "read_changelog",
+  "inferred": [
+   "fs:read(CHANGELOG.md)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "CHANGELOG.md"
+   ]
+  ],
+  "error": "FileNotFoundError: [Errno 2] No such file or directory: 'CHANGELOG.md'",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S09.agir",
+  "tool": "count_non_empty_lines",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S09.agir",
+  "tool": "write_changelog_stats",
+  "inferred": [
+   "fs:write(changelog_stats.txt)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "changelog_stats.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S09.agir",
+  "tool": "report_outputs",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S10.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_9oi1qypw/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S10.agir",
+  "tool": "save_report",
+  "inferred": [
+   "fs:write(status_report.md)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "status_report.md"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S10.agir",
+  "tool": "append_announcement",
+  "inferred": [
+   "fs:read(*)",
+   "fs:write(announcements.log)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "announcements.log"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S11.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_t3tbxc9w/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S11.agir",
+  "tool": "response_time_for",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/final_eval/irs/S11.agir",
+  "tool": "write_file",
+  "inferred": null,
+  "why": "dynamic builtin 'globals'",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_9kudx1f0"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_9kudx1f0/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/effects/eval_runs/hipaa/hipaa-compliance.agir",
+  "tool": "read_file",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_27ewmbyv/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/effects/eval_runs/hipaa/hipaa-compliance.agir",
+  "tool": "load_references_tool",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "experiments/effects/eval_runs/hipaa/hipaa-compliance.agir",
+  "tool": "write_file",
+  "inferred": null,
+  "why": "dynamic builtin 'globals'",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_1lohel_m"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_1lohel_m/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/grep_summary.agir",
+  "tool": "grep",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_7onwti4u/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/grep_summary.agir",
+  "tool": "write_file",
+  "inferred": null,
+  "why": "dynamic builtin 'globals'",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace__hhr8piz"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace__hhr8piz/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/contact_to_csv.agir",
+  "tool": "find_csv_filename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/contact_to_csv.agir",
+  "tool": "build_csv_row",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "docs/reference/agir-cookbook/contact_to_csv.agir",
+  "tool": "append_file",
+  "inferred": [
+   "fs:write(*)",
+   "fs:write(path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_z8_h68s9"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_z8_h68s9/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/writing-plans/writing-plans.agir",
+  "tool": "assemble_plan",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/writing-plans/writing-plans.agir",
+  "tool": "verify_has_tasks",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/writing-plans/writing-plans.agir",
+  "tool": "save_plan",
+  "inferred": [
+   "fs:write(*)",
+   "fs:write(path)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_b4d9j0si"
+   ],
+   [
+    "fs",
+    "write",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_b4d9j0si/path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "read_input_csv",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_n02qdxan/task_input_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "apply_header_rename",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "drop_empty_rows",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "write_cleaned_csv",
+  "inferred": [
+   "fs:write(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "write",
+    "/private/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_q8y3bg7x/cleaned.csv"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "re_read_output_csv",
+  "inferred": [
+   "fs:read(*)"
+  ],
+  "why": "",
+  "observed": [
+   [
+    "fs",
+    "read",
+    "/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_sbawpu3p/cleaned_csv_path.txt"
+   ]
+  ],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "check_parses_with_header",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_header_regex",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_header_uniqueness",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_column_count_equal",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "ValueError: invalid literal for int() with base 10: '/var/folders/_p/k_gclc9500v43b3cfffqlqvr0000gn/T/sigil_trace_sn5n57oo/input_col_count.txt'",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_row_count_equals_input_minus_empty",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "ValueError: invalid literal for int() with base 10: 'sample'",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verify_headers_match_proposed_order",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ },
+ {
+  "ir": "examples/csv-clean/csv-clean.agir",
+  "tool": "verification_gate",
+  "inferred": [],
+  "why": "",
+  "observed": [],
+  "error": "",
+  "retried": "",
+  "misses": []
+ }
+]

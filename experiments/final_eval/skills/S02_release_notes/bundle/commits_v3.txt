@@ -1,0 +1,11 @@
+feat(dashboard): new revenue-by-region chart
+feat(auth): sign in with a passkey
+fix(dashboard): chart legend overlapped labels on small screens
+feat!: rename config key `smtp_host` to `mail.host`
+fix(billing): invoices used the server timezone instead of the account timezone
+chore: upgrade build tooling
+feat(api): add `updated_since` filter to /api/v2/orders
+fix(search): typing fast dropped the last character
+feat!: drop support for Python 3.9
+fix(mail): weekly digest was sent twice on Mondays
+refactor(billing): extract tax calculation

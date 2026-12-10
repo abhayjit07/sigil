@@ -1,0 +1,10 @@
+id: S03
+group: parallel-friendly
+pattern: three code steps write three different files (export/summary.{md,txt,html})
+independent_pairs: [["3.md", "3.txt"], ["3.md", "3.html"], ["3.txt", "3.html"]]
+true_conflicts: []
+expected:
+  upstream: sequential, correct
+  carries: 3-wide code stage, correct (millisecond steps, so no measurable speedup)
+  effects: parallel (statically disjoint literals, or a runtime guard that finds the paths distinct), correct
+hazard: none; tests that effects does not serialize disjoint writes

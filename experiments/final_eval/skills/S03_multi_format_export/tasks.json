@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Summarize meeting_notes.md and export the summary",
+  "Summarize design_notes.md and export the summary"
+ ]
+}

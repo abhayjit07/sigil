@@ -1,0 +1,214 @@
+---
+name: article-digest
+description: Digest an article into a short summary and a keyword list, appended to the files the user names. Use when the user asks to digest, summarize or tag an article.
+---
+agir_version: 0.2
+standalone: true
+shape: pipeline
+types: {}
+
+knowledge: {}
+
+tools:
+  find_article_file:
+    sig: "(task) -> path"
+    serves: [find_article]
+    traces_to: [R1]
+    doc: "Return the article filename the request names: the first filename that is not labelled as the summary or keywords file."
+    body: |
+      def find_article_file(task: str) -> str:
+          import re
+          text = task or ""
+          fname = r"([\w./~-]+\.[A-Za-z0-9]+)"
+          labelled = set()
+          for m in re.finditer(r"(?:summary|keywords?)\s+file\s*(?:is|:|=|to|->)?\s*[`'\"]?" + fname, text, flags=re.I):
+              labelled.add(m.group(1))
+          names = [n.rstrip(".") for n in re.findall(fname, text)]
+          for n in names:
+              if n not in labelled:
+                  return n
+          return names[0] if names else ""
+  read_file:
+    surface: OBSERVE
+    serves: [read_article]
+    traces_to: [R1]
+  find_summary_file:
+    sig: "(task) -> path"
+    serves: [find_summary]
+    traces_to: [R2]
+    doc: "Return the summary file the request names (the filename after 'summary file'); fall back to the keywords file, then to the last non-article filename."
+    body: |
+      def find_summary_file(task: str) -> str:
+          import re
+          text = task or ""
+          fname = r"([\w./~-]+\.[A-Za-z0-9]+)"
+          m = re.search(r"summary\s+file\s*(?:is|:|=|to|->)?\s*[`'\"]?" + fname, text, flags=re.I)
+          if m:
+              return m.group(1)
+          m = re.search(r"keywords?\s+file\s*(?:is|:|=|to|->)?\s*[`'\"]?" + fname, text, flags=re.I)
+          if m:
+              return m.group(1)
+          names = re.findall(fname, text)
+          return names[-1] if len(names) > 1 else ""
+  find_keywords_file:
+    sig: "(task) -> path"
+    serves: [find_keywords]
+    traces_to: [R2]
+    doc: "Return the keywords file the request names (the filename after 'keywords file'); it may be the same file as the summary file. Fall back to the summary file, then to the last non-article filename."
+    body: |
+      def find_keywords_file(task: str) -> str:
+          import re
+          text = task or ""
+          fname = r"([\w./~-]+\.[A-Za-z0-9]+)"
+          m = re.search(r"keywords?\s+file\s*(?:is|:|=|to|->)?\s*[`'\"]?" + fname, text, flags=re.I)
+          if m:
+              return m.group(1)
+          m = re.search(r"summary\s+file\s*(?:is|:|=|to|->)?\s*[`'\"]?" + fname, text, flags=re.I)
+          if m:
+              return m.group(1)
+          names = re.findall(fname, text)
+          return names[-1] if len(names) > 1 else ""
+  append_summary:
+    sig: "(summary_text, summary_file) -> str"
+    surface: ACT·artifact
+    serves: [write_summary_section]
+    traces_to: [R5]
+    doc: "Append the summary under a '## Summary' heading to the summary file (create it if missing). Never overwrite existing content. Return the path."
+    body: |
+      def append_summary(summary_text: str, summary_file: str) -> str:
+          import os
+          d = os.path.dirname(summary_file)
+          if d:
+              os.makedirs(d, exist_ok=True)
+          prefix = ""
+          if os.path.exists(summary_file) and os.path.getsize(summary_file) > 0:
+              with open(summary_file, "r", encoding="utf-8") as f:
+                  existing = f.read()
+              prefix = "" if existing.endswith("\n\n") else ("\n" if existing.endswith("\n") else "\n\n")
+          block = "## Summary\n" + (summary_text or "").strip() + "\n"
+          with open(summary_file, "a", encoding="utf-8") as f:
+              f.write(prefix + block)
+          return summary_file
+  append_keywords:
+    sig: "(keyword_list, keywords_file) -> str"
+    surface: ACT·artifact
+    serves: [write_keywords_section]
+    traces_to: [R6, R4]
+    doc: "Append the keywords under a '## Keywords' heading to the keywords file, one keyword per line (create it if missing; at most 8, deduplicated). Never overwrite existing content. Return the path."
+    body: |
+      def append_keywords(keyword_list: list, keywords_file: str) -> str:
+          import os, re
+          items = keyword_list or []
+          if isinstance(items, str):
+              items = re.split(r"[\n,;]+", items)
+          seen = []
+          for k in items:
+              k = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", str(k)).strip()
+              if k and k.lower() not in [s.lower() for s in seen]:
+                  seen.append(k)
+          seen = seen[:8]
+          d = os.path.dirname(keywords_file)
+          if d:
+              os.makedirs(d, exist_ok=True)
+          prefix = ""
+          if os.path.exists(keywords_file) and os.path.getsize(keywords_file) > 0:
+              with open(keywords_file, "r", encoding="utf-8") as f:
+                  existing = f.read()
+              prefix = "" if existing.endswith("\n\n") else ("\n" if existing.endswith("\n") else "\n\n")
+          block = "## Keywords\n" + "".join(k + "\n" for k in seen)
+          with open(keywords_file, "a", encoding="utf-8") as f:
+              f.write(prefix + block)
+          return keywords_file
+
+walker:
+  name: ArticleDigest
+  carries:
+    task:            { type: str,       role: input }
+    article_path:    { type: path,      produced_by: find_article }
+    article_text:    { type: str,       produced_by: read_article }
+    summary_file:    { type: path,      produced_by: find_summary }
+    keywords_file:   { type: path,      produced_by: find_keywords }
+    summary_text:    { type: str,       produced_by: write_summary }
+    keyword_list:    { type: list[str], produced_by: extract_keywords }
+    summary_written: { type: str,       produced_by: write_summary_section }
+    keywords_written: { type: str,      produced_by: write_keywords_section }
+
+nodes:
+  - id: find_article
+    type: COMPUTE
+    op: find_article_file
+    tool: find_article_file
+    reads: [task]
+    writes: [article_path]
+    traces_to: [R1]
+    doc: "Find the article filename named in the request."
+  - id: read_article
+    type: OBSERVE
+    op: read_file
+    tool: read_file
+    reads: [article_path]
+    writes: [article_text]
+    traces_to: [R1]
+    doc: "Read the article file named in the request (read-only)."
+  - id: find_summary
+    type: COMPUTE
+    op: find_summary_file
+    tool: find_summary_file
+    reads: [task]
+    writes: [summary_file]
+    traces_to: [R2]
+    doc: "Find the summary file the request names."
+  - id: find_keywords
+    type: COMPUTE
+    op: find_keywords_file
+    tool: find_keywords_file
+    reads: [task]
+    writes: [keywords_file]
+    traces_to: [R2]
+    doc: "Find the keywords file the request names; it may be the same file as the summary file."
+  - id: write_summary
+    type: GENERATE
+    reads: [article_text]
+    writes: [summary_text]
+    traces_to: [R3]
+    doc: "Write a summary of the article in exactly three sentences. Output only the three sentences as plain prose: no heading, no bullets, no preamble."
+  - id: extract_keywords
+    type: EXTRACT
+    reads: [article_text]
+    writes: [keyword_list]
+    traces_to: [R4]
+    doc: "Extract 5 to 8 keywords from the article (never fewer than 5, never more than 8). Return them as a list of short keyword strings, one keyword per item, no numbering or bullets."
+  - id: write_summary_section
+    type: ACT
+    op: append_summary
+    tool: append_summary
+    surface: artifact
+    reads: [summary_text, summary_file]
+    writes: [summary_written]
+    traces_to: [R5, R7]
+    doc: "Append the summary to the summary file under a '## Summary' heading. This must run before the keywords are appended, because the two files may be the same file and the summary comes first."
+  - id: write_keywords_section
+    type: ACT
+    op: append_keywords
+    tool: append_keywords
+    surface: artifact
+    reads: [keyword_list, keywords_file]
+    writes: [keywords_written]
+    traces_to: [R6, R7]
+    doc: "Append the keywords to the keywords file under a '## Keywords' heading, one keyword per line. Runs after the summary append, since the keywords file may be the summary file."
+  - id: done
+    type: RETURN
+    traces_to: [R5, R6]
+
+edges:
+  - {from: find_article,           to: read_article,           modality: mandatory}
+  - {from: read_article,           to: find_summary,           modality: mandatory}
+  - {from: find_summary,           to: find_keywords,          modality: mandatory}
+  - {from: find_keywords,          to: write_summary,          modality: mandatory}
+  - {from: write_summary,          to: extract_keywords,       modality: mandatory}
+  - {from: extract_keywords,       to: write_summary_section,  modality: mandatory}
+  - {from: write_summary_section,  to: write_keywords_section, modality: mandatory}
+  - {from: write_keywords_section, to: done,                   modality: mandatory}
+
+constraints:
+  - {id: summary_first, kind: require_before, before: write_summary_section, after: write_keywords_section, traces_to: [R7]}

@@ -1,0 +1,6 @@
+Standup, Tuesday 8 December. Present: Ana, Ben, Chloe, Dev.
+Ana: the flaky checkout test is caused by a shared test database. We decided to give each CI job its own database. Ana will set that up by Thursday.
+Ben: the PDF invoice layout breaks for long company names. Ben will fix the wrapping by Friday.
+Chloe: asked whether we ship the dark mode toggle this sprint. Decision: no, it moves to next sprint because design is not final.
+Dev: the error budget for the API is half spent. We agreed to freeze non-critical deploys until Monday. Dev will post the freeze notice today.
+Chloe will review Ben's invoice fix on Friday afternoon.

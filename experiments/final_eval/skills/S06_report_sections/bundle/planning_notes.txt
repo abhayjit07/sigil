@@ -1,0 +1,7 @@
+Sprint planning, 9 December. Present: Priya, Marco, Lena.
+We decided the sprint goal is "self-serve refunds for orders under 100 euros".
+Priya will write the refund API by 16 December.
+Marco raised that support needs a dashboard for refund volume. Decision: build a simple version this sprint, full version later.
+Marco will build the refund dashboard by 18 December.
+Lena will update the help-center article on refunds by 17 December.
+We decided not to support partial refunds yet.

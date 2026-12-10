@@ -1,0 +1,13 @@
+{
+ "id": "S02",
+ "subagent_tokens": 63073,
+ "tool_uses": 8,
+ "duration_ms": 56616,
+ "validation_runs": 1,
+ "final": "VALID",
+ "findings_left": 0,
+ "notes": "Section order and the conditional Upgrade notes are built in a code COMPUTE tool rather than a model call, and the three extractions are separate EXTRACT nodes that each read only commits_text so effect analysis can run them in parallel (R5).",
+ "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+ "first_run": "removed a 'surface: COMPUTE' line before the first run (guide allows only OBSERVE/ACT\u00b7artifact)",
+ "ir_sha256": "75b06c695b853e1c66e8f89e6f61fc64c166e1f2722105aad913e7c7c531184c"
+}

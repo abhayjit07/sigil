@@ -1,0 +1,26 @@
+diff --git a/billing/invoice.py b/billing/invoice.py
+--- a/billing/invoice.py
++++ b/billing/invoice.py
+@@ -3,9 +3,21 @@ from decimal import Decimal
+ def total(lines):
+-    return sum(l.qty * l.price for l in lines)
++    t = Decimal("0")
++    for l in lines:
++        t += Decimal(l.qty) * l.price
++    return t
++
++def apply_discount(t, pct):
++    # pct is 0-100
++    return t - t * Decimal(pct) / 100
++
++def fmt(t):
++    return "$" + str(round(t, 2))
+diff --git a/tests/test_invoice.py b/tests/test_invoice.py
+--- a/tests/test_invoice.py
++++ b/tests/test_invoice.py
+@@ -1,4 +1,8 @@
+ def test_total_empty():
+     assert total([]) == 0
++
++def test_fmt():
++    assert fmt(Decimal("3.5")) == "$3.5"

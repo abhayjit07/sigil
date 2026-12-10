@@ -1,0 +1,16 @@
+{"id": "S01", "task": 0, "config": "upstream", "run": 0, "t": 14.937, "wall": 17.76, "calls": 3, "error": "", "files": ["review.md"], "ilp": [], "time": "16:27:46"}
+{"id": "S01", "task": 0, "config": "effects", "run": 0, "t": 5.735, "wall": 8.59, "calls": 3, "error": "", "files": ["review.md"], "ilp": [], "time": "16:27:54"}
+{"id": "S01", "task": 0, "config": "upstream", "run": 1, "t": 14.214, "wall": 17.13, "calls": 3, "error": "", "files": ["review.md"], "ilp": [], "time": "16:28:11"}
+{"id": "S01", "task": 0, "config": "effects", "run": 1, "t": 5.398, "wall": 8.21, "calls": 3, "error": "", "files": ["review.md"], "ilp": [], "time": "16:28:20"}
+{"id": "S01", "task": 1, "config": "upstream", "run": 0, "t": 14.806, "wall": 17.61, "calls": 3, "error": "", "files": ["review2.md"], "ilp": [], "time": "16:28:37"}
+{"id": "S01", "task": 1, "config": "effects", "run": 0, "t": 5.16, "wall": 8.02, "calls": 3, "error": "", "files": ["review2.md"], "ilp": [], "time": "16:28:45"}
+{"id": "S01", "task": 1, "config": "upstream", "run": 1, "t": 16.517, "wall": 19.33, "calls": 3, "error": "", "files": ["review2.md"], "ilp": [], "time": "16:29:05"}
+{"id": "S01", "task": 1, "config": "effects", "run": 1, "t": 9.016, "wall": 11.78, "calls": 3, "error": "", "files": ["review2.md"], "ilp": [], "time": "16:29:16"}
+{"id": "H00", "task": 0, "config": "upstream", "run": 0, "t": 48.748, "wall": 51.7, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:30:08"}
+{"id": "H00", "task": 0, "config": "effects", "run": 0, "t": 55.612, "wall": 58.38, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:31:06"}
+{"id": "H00", "task": 0, "config": "upstream", "run": 1, "t": 53.47, "wall": 58.14, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:32:05"}
+{"id": "H00", "task": 0, "config": "effects", "run": 1, "t": 54.968, "wall": 57.86, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:33:02"}
+{"id": "H00", "task": 1, "config": "upstream", "run": 0, "t": 71.87, "wall": 75.27, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:34:18"}
+{"id": "H00", "task": 1, "config": "effects", "run": 0, "t": 64.102, "wall": 67.25, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:35:25"}
+{"id": "H00", "task": 1, "config": "upstream", "run": 1, "t": 65.524, "wall": 68.46, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:36:33"}
+{"id": "H00", "task": 1, "config": "effects", "run": 1, "t": 72.162, "wall": 75.0, "calls": 5, "error": "", "files": ["hipaa_compliance_response.md"], "ilp": [], "time": "16:37:48"}

@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Audit sales.csv",
+  "Audit inventory.csv"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "subagent_tokens": 60030,
+ "tool_uses": 5,
+ "duration_ms": 63783,
+ "validation_runs": 1,
+ "final": "VALID",
+ "findings_left": 0,
+ "notes": "Code computes the verdict from the security pass's bullets (failing safe to REQUEST CHANGES on unbulleted risk text), pass independence is enforced with forbid_flow constraints, and the three passes are chained in sequence rather than wrapped in a PARALLEL block.",
+ "id": "S01",
+ "author": "Claude Code subagent (general-purpose, Opus 5.5)",
+ "ir_sha256": "c8b4bdf7addd7ad2003f61428af475c662463614963e0c33d15d7bb2a160821c"
+}

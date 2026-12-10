@@ -1,0 +1,6 @@
+{
+ "tasks": [
+  "Take a health snapshot of this project and save it as health.md",
+  "How healthy is this repo? Save the snapshot as health_report.md"
+ ]
+}

@@ -1,0 +1,30 @@
+---
+name: p16_shell_same_file
+description: two shell commands overwrite one file
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P16ShellSameFileAgent
+  carries:
+    task: { type: str, role: input }
+nodes:
+  - { id: step_a, type: COMPUTE, owner: code, reads: [task], writes: [] }
+  - { id: step_b, type: COMPUTE, owner: code, reads: [task], writes: [] }
+  - { id: done, type: RETURN, owner: code, reads: [task], writes: [] }
+edges:
+  - { from: step_a, to: step_b }
+  - { from: step_b, to: done }
+tools:
+  sh_a:
+    sig: "() -> str"
+    surface: COMPUTE
+    serves: [step_a]
+    command: "sleep {DELAY} && echo A > {DATA}/same.txt"
+  sh_b:
+    sig: "() -> str"
+    surface: COMPUTE
+    serves: [step_b]
+    command: "echo B > {DATA}/same.txt"

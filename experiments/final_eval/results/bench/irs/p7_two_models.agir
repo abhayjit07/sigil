@@ -1,0 +1,32 @@
+---
+name: p7_two_models
+description: two independent model steps
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: P7TwoModelsAgent
+  carries:
+    task: { type: str, role: input }
+    summarize_out: { type: str, produced_by: summarize }
+    make_title_out: { type: str, produced_by: make_title }
+nodes:
+  - id: summarize
+    type: GENERATE
+    owner: model
+    doc: Summarize the task in one sentence.
+    reads: [task]
+    writes: [summarize_out]
+  - id: make_title
+    type: GENERATE
+    owner: model
+    doc: Write a short title for the task.
+    reads: [task]
+    writes: [make_title_out]
+  - { id: done, type: RETURN, owner: code, reads: [summarize_out, make_title_out], writes: [] }
+edges:
+  - { from: summarize, to: make_title }
+  - { from: make_title, to: done }
+tools:

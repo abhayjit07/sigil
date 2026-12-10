@@ -1,0 +1,14 @@
+feat(export): add CSV export to the reports page
+fix(auth): session cookie was not cleared on logout
+feat(search): support quoted phrases in the search box
+refactor: split report builder into smaller modules
+fix(reports): totals row double-counted refunded orders
+feat!: remove the legacy /api/v1/orders endpoint (use /api/v2/orders)
+chore(deps): bump requests to 2.32
+fix(ui): date picker showed the wrong week start in Europe
+feat(notifications): email digest can be sent weekly instead of daily
+docs: document rate limits
+fix(api): 500 error when an order had no customer
+feat!: default page size changes from 100 to 25 results
+test: cover refund edge cases
+fix(export): CSV export escaped commas incorrectly
