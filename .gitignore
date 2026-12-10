@@ -265,3 +265,4 @@ npm/install.sh
 **/.DS_Store
 experiments/final_eval/skills/S05_audit_ledger/bundle/*.csv
 experiments/final_eval/skills/S08_shell_same_file/bundle/*.log
+experiments/final_eval/raw/

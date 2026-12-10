@@ -1593,6 +1593,23 @@ S11, the linear control, is the same in all 4 lowerings (1.00×). So the stage m
 - The upstream worktree (`/private/tmp/claude-501/s/568147668770/scratchpad/upstream-wt`) and the run folders (`.../scratchpad/fe_work`, including the recordings and raw call outputs) are in a scratch folder that can be cleared. Copy them elsewhere if the recordings are to be kept.
 - Not pushed.
 
+### 2026-12-10: Final evaluation, raw artifacts copied out of the scratch folder (Vinay, with Claude Code)
+
+**Decision (Vinay):** "Copy them."
+
+**Progress.** Copied from `/private/tmp/claude-501/s/568147668770/scratchpad/fe_work` into `experiments/final_eval/raw/` (8.9 MB). That folder sits in the repo, which is on iCloud, and is git-ignored because it holds raw model output.
+- `rec/`: 51 files, the replay recordings plus the live runs' recordings.
+- `calls/`: 181 files, the shim logs plus each call's raw stream-json.
+- `pipeline/`: 13 step logs.
+- `replay_progress.jsonl`.
+- `raw/README.md`: what each part is, and how to replay again.
+
+**Verification.** File counts match (51, 181, 13). `diff -rq` on `rec/` and `calls/` reports no differences.
+
+**Not copied:** the 346 MB of run folders (`fe_work/run/`). They are rebuilt by `run_eval.py setup`.
+
+**Implementation.** `.gitignore` gains `experiments/final_eval/raw/`.
+
 ## Files touched so far
 
 | Area | Files |
