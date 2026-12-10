@@ -1582,6 +1582,17 @@ S11, the linear control, is the same in all 4 lowerings (1.00×). So the stage m
 | 4. Lower to Jac | **Done for ILP stages** | flow/wait, full step bodies, shuffle; the guard's fallback is never shuffled (fix 2026-12-10). The data-parallel map is not done. |
 | 5. Validate and measure | **Done** | Against upstream `c62f8b4`: 1,240 replayed runs (effects 310/310 correct; carries 229/310), 65 probe runs, 16 live runs, tracer, oracle scoring. `FINAL_EVALUATION.md` and the report are updated. |
 
+### 2026-12-10: Final evaluation committed (`022870d`, `e4b97d3`, Vinay, with Claude Code)
+
+**Progress.** Two commits on `feature/effect-extension`, as the approved plan included ("Go ahead. Start everything"):
+- `022870d` fix(lowering): never shuffle the alias guard's sequential fallback (`compiler.jac`, `compiler.test.jac`, `osp_runtime.py.txt`). Verified by `jac test src/compiler/mechanical/compiler.test.jac`: 161 passed.
+- `e4b97d3` feat(eval): all of `experiments/final_eval/`, the harness fixes in `experiments/effects/`, `FINAL_EVALUATION.md`, the report (`main.tex`, `main.pdf`), this log, and `.gitignore`. The generated fixtures (S05 CSVs, about 7 MB; S08 logs, about 20 MB) stay ignored and are rebuilt by `skills/make_fixtures.py`. The largest committed file is `runs/replay.jsonl` (1.8 MB).
+
+**Still to do (Vinay).**
+- Revert the sleep setting: `sudo pmset -a disablesleep 0`. caffeinate (pid 12103) expires on its own at about 18:02.
+- The upstream worktree (`/private/tmp/claude-501/s/568147668770/scratchpad/upstream-wt`) and the run folders (`.../scratchpad/fe_work`, including the recordings and raw call outputs) are in a scratch folder that can be cleared. Copy them elsewhere if the recordings are to be kept.
+- Not pushed.
+
 ## Files touched so far
 
 | Area | Files |
