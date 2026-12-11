@@ -52,7 +52,7 @@ The code inside each step doesn't change. Only the moment it starts changes.`,
 { who:"Shankhanil", time:"8:55 to 9:30", say:
 `The demo was a few runs. To measure this properly, we had to remove luck. A model can give a different answer every time, so we recorded its answers once, along with how long each one took.
 
-Then four versions replay the same answers: Sigil today, ours with parallel turned off, a version that looks only at shared data, and ours. The answers and delays never change. So if the output is different, it is a race. We ran each version 310 times, over 33 tasks.`,
+Then three versions replay the same answers: Sigil today, a version that looks only at shared data, and ours. The answers and delays never change. So if the output is different, it is a race. We ran each version 310 times, over 33 tasks.`,
   point:`Record, then replay, then compare.` },
 { who:"Shankhanil", time:"9:30 to 10:15", say:
 `First, is it correct? Sigil today runs everything in order, so it is always right. If we run steps together by looking only at the data they share, 81 of 310 runs go wrong. With our analysis, all 310 runs are correct.

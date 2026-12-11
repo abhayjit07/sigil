@@ -161,11 +161,11 @@ box("Then: the code review once more, with a live model",L,5.87,W,0.62,{fontSize
 // 9 -------------------------------------------------------------------- setup
 pres.addSection({title:"Results"});
 slide("CONTENT","Results","HOW WE MEASURED","If the output differs, it's a race.",
- "11 skills we wrote, 2 variants of one of them, a real HIPAA skill compiled two ways, and 2 Sigil examples. Version names in our report: upstream, seq, carries, effects.");
+ "11 skills we wrote, 2 variants of one of them, a real HIPAA skill compiled two ways, and 2 Sigil examples. Version names in our report: upstream, carries, effects.");
 card(L,2.2,3.1,2.75); T("Record once",L+0.28,2.42,2.6,0.35,{bold:true,fontSize:18}); T("Run each task once with Claude Sonnet. Save every answer and how long it took.",L+0.28,2.9,2.6,1.9,{color:MUT});
 arrow(4.08,3.57,4.5,3.57);
-card(4.6,2.2,4.15,2.75,{line:INK,lw:1.75}); T("Replay in four versions",4.88,2.42,3.7,0.35,{bold:true,fontSize:18});
-[["Sigil today",GREY],["Ours, parallel off",SKY],["Data only (no effects)",DATA],["Ours",OURS]].forEach(([t,c],i)=>{const y=2.95+i*0.46; S.addShape("roundRect",{x:4.88,y:y+0.05,w:0.24,h:0.24,rectRadius:0.04,fill:{color:c},objectName:nm("Key")}); T(t,5.24,y,3.4,0.34,{valign:"middle",bold:t=="Ours"});});
+card(4.6,2.2,4.15,2.75,{line:INK,lw:1.75}); T("Replay in three versions",4.88,2.42,3.7,0.35,{bold:true,fontSize:18});
+[["Sigil today",GREY],["Data only (no effects)",DATA],["Ours",OURS]].forEach(([t,c],i)=>{const y=2.95+i*0.6; S.addShape("roundRect",{x:4.88,y:y+0.05,w:0.24,h:0.24,rectRadius:0.04,fill:{color:c},objectName:nm("Key")}); T(t,5.24,y,3.4,0.34,{valign:"middle",bold:t=="Ours"});});
 arrow(8.83,3.57,9.25,3.57);
 card(9.35,2.2,3.09,2.75); T("Compare",9.63,2.42,2.6,0.35,{bold:true,fontSize:18}); T("The report and every file must match Sigil today, byte for byte.",9.63,2.9,2.6,1.9,{color:MUT});
 [["33","tasks"],["310","runs per version"],["17","compiled skills"]].forEach(([a,b],i)=>{const x=L+i*3.95; T([{text:a,options:{fontFace:HEAD,fontSize:44,bold:true}},{text:"  "+b,options:{fontSize:18,color:MUT}}],x,5.35,3.8,0.95,{valign:"middle"});});
@@ -173,7 +173,7 @@ card(9.35,2.2,3.09,2.75); T("Compare",9.63,2.42,2.6,0.35,{bold:true,fontSize:18}
 // 10 ------------------------------------------------------------------- correctness
 const chartBase={catAxisLabelFontFace:"Inter",valAxisLabelFontFace:"Inter",dataLabelFontFace:"Inter",catAxisLabelColor:INK,dataLabelColor:INK,catAxisLabelFontSize:14,dataLabelFontSize:14,dataLabelFontBold:true,valAxisHidden:true,valGridLine:{style:"none"},catGridLine:{style:"none"},showLegend:false,showValue:true,dataLabelPosition:"outEnd",catAxisLineColor:K.accent3};
 slide("CONTENT","Results","IS IT CORRECT?","Without effects, 81 of 310 runs went wrong.\nWith effects, none did.",
- "“Ours, parallel off” was also 310 of 310. In 55 of our 310 runs, a step that writes a file ran beside another step. This is evidence, not a proof.");
+ "In 55 of our 310 runs, a step that writes a file ran beside another step. This is evidence, not a proof.");
 T("Correct runs, out of 310",L,2.2,6.3,0.3,{bold:true,fontSize:16});
 S.addChart(pres.charts.BAR,[{name:"Correct runs",labels:["Sigil today","Data only","Ours"],values:[310,229,310]}],{x:L,y:2.6,w:6.3,h:3.35,layout:{x:0,y:0.02,w:1,h:0.96},catAxisHidden:true,barDir:"col",barGapWidthPct:45,chartColors:[K.accent3,K.accent2,K.accent1],...chartBase,dataLabelFontSize:24,catAxisLabelFontSize:16,catAxisLabelFontBold:true,valAxisMinVal:0,valAxisMaxVal:375,altText:"Column chart of correct runs out of 310. Sigil today 310, data only 229, ours 310.",objectName:"Correct runs chart"});
 ["Sigil today","Data only","Ours"].forEach((t,i)=>T(t,L+i*2.1,6.03,2.1,0.35,{align:"center",bold:true,fontSize:17}));

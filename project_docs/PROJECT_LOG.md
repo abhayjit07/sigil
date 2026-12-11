@@ -1967,6 +1967,50 @@ These are the first takes made with the finished demo program; none was picked o
 
 **How it was verified.** `jac run --no-serve src/compiler/mechanical/probe.jac` in scratch copies of `main` and of this working tree, jac 0.37.25. No source file changed and no test suite was run.
 
+### 2026-12-11: Report: `seq` configuration removed, limitations tidied (Vinay, with Claude Code)
+
+**Decisions (Vinay).**
+- The report compares three configurations, not four: `upstream`, `carries` and `effects`. `seq` (our compiler with stage lowering off) "is not adding any value anywhere", so it and its runs leave the whole report.
+- The limitations Vinay added to §5.5 should follow the style of the earlier ones.
+
+**Implementation** (`project_docs/report/main.tex`, `main.pdf` rebuilt).
+- **`seq` removed** from §5.1 (configuration list, record and replay), §5.2, §5.3, the correctness table's caption, Appendix A and Appendix B (the `SIGIL_ILP=0` switch). No figure or table column showed `seq`, so no plot changed.
+- **Counts:** 1,240 runs is now 930 (abstract, §5.1, Conclusion); 72 lowered programs is now 54 (18 IRs x 3).
+- **Probe reference (Appendix A):** "correct" is now byte-equal to the first `upstream` run, not the first `seq` run.
+- **Limitations (§5.5):** the Trust bullet held a nested list and a closing paragraph, and pointed to §3.1 for gaps that had moved to §5.5. It is now four labelled bullets: Trust, Inference gaps, Guard gaps, Soundness. No limitation was dropped. "A reviewer found" now reads "probing our code", since that reviewer was a simulated (AI) one.
+- **Small fixes:** missing full stops at the end of the first Introduction paragraph and of the AI Usage Statement; stray blank lines.
+
+**Analysis** (recomputed without `seq`).
+- `runs/replay.jsonl`: 930 rows, 33 tasks, 0 replay misses, equal model-call counts. Correct against the first `upstream` replay: upstream 310/310, carries 229/310, effects 310/310 (unchanged).
+- `results/bench/results.json`: `upstream` is 65/65 byte-equal to the old `seq` reference, so changing the reference leaves every probe count unchanged: carries 0/5 on p1-p5, p8 and p16 and 5/5 on the other six; effects 65/65. Effects speedups over `upstream`: p6 1.958, p7 1.958, p10 1.967, p13 2.907, p15 1.961, so the only change at two decimals is p10, 1.96x to 1.97x. The report now says 1.97x for p10, and 1.96-1.97x where it gives the two-step range (three places in §5.3).
+
+**Verification.** `tectonic main.tex`: 6 pages, the body ends on page 5, no overfull boxes or undefined references. A search of the PDF text finds no `seq` and no "1,240".
+
+**Not changed.** The raw data, `FINAL_EVALUATION.md`, the slides, the speaker script and `report/review/` still have four configurations and 1,240 runs. Nothing is committed.
+
+**Open questions**
+- [x] Remove `seq` from the slides and script too? They say "four versions" and "Ours, parallel off". **Answered (Vinay):** yes. Done in the next entry.
+- [x] §4's heading now says "Two bugs we hit in upstream Sigil", but the second one (shuffled fallback) was in this project's own test switch: `c62f8b4` has no `_ilp_order` or shuffle code. Change the heading back? **Answered (Vinay):** yes. Done in the next entry.
+
+### 2026-12-11: `seq` removed from the slides and script; report heading corrected (Vinay, with Claude Code)
+
+**Decisions (Vinay).** Yes to both questions of the previous entry.
+
+**Implementation.**
+- `project_docs/report/main.tex`: the §4 heading is "Two bugs we hit" again. `main.pdf` rebuilt with `tectonic` (6 pages, no overfull boxes).
+- `project_docs/presentation/sigil_effects.pptx`, edited in place:
+  - slide 9: "Replay in three versions", the "Ours, parallel off" row removed and the other three re-spaced, and `seq` removed from the footnote's version names;
+  - slide 10: the sentence "Ours, parallel off was also 310 of 310" removed from the footnote;
+  - notes of slide 9: "three versions".
+- `source/build.js` and `source/notes.js` carry the same changes. `script.md` was regenerated with `node source/mkscript.js`; only that one paragraph differs.
+- `sigil_effects.pdf`: PowerPoint's scripted PDF export failed, so pages 9 and 10 were patched directly with the deck's own fonts. It is not a fresh export.
+
+**Verification.** The pptx passes the pptx validator against the previous version. Pages 9 and 10 of the PDF were checked by eye. The new .pptx has not been looked at in PowerPoint. The demo video, its slides and its subtitles do not mention `seq`, so they are unchanged. `build.js` was only syntax-checked, not run.
+
+**Not changed.** `FINAL_EVALUATION.md`, the raw data and `report/review/` keep all four configurations, as the record of what was run. Nothing is committed.
+
+**Next steps.** Re-export `sigil_effects.pdf` from PowerPoint when convenient.
+
 ## Files touched so far
 
 | Area | Files |

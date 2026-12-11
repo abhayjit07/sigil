@@ -145,7 +145,7 @@ What is real in the video: every line in the terminal was printed by the program
 
 > The demo was a few runs. To measure this properly, we had to remove luck. A model can give a different answer every time, so we recorded its answers once, along with how long each one took.
 >
-> Then four versions replay the same answers: Sigil today, ours with parallel turned off, a version that looks only at shared data, and ours. The answers and delays never change. So if the output is different, it is a race. We ran each version 310 times, over 33 tasks.
+> Then three versions replay the same answers: Sigil today, a version that looks only at shared data, and ours. The answers and delays never change. So if the output is different, it is a race. We ran each version 310 times, over 33 tasks.
 
 **Point at:** Record, then replay, then compare.
 

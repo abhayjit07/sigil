@@ -43,7 +43,7 @@ effect inference to \sigil{}'s deterministic back end. It reads each tool's Pyth
 and checks any effects the author declared against that code. Code it cannot read counts as
 touching everything, unless the author declared its effects, in which case the declaration is
 trusted and flagged. Steps with no data or effect conflict form \emph{stages} that run in
-parallel, with a runtime check for file paths that may name the same file. Over 1,240 replayed
+parallel, with a runtime check for file paths that may name the same file. Over 930 replayed
 runs with random launch orders, our lowering was correct in all 310 of its runs. Running the same
 stages without effects, which is what acting on \sigil{}'s advice amounts to, was wrong in 81 of
 310. On tasks whose stages contain model calls, our lowering is 1.44$\times$ faster on average
@@ -62,8 +62,7 @@ model calls; reading tool code pays off when tools themselves are slow.
 \sigil{}~\cite{sigil2026,sigilrepo} compiles a natural-language agent skill into an executable
 harness. A compile-time model writes the skill's procedure as AG-IR, a typed graph over the Agent
 Instruction Set (AIS), and a deterministic back end lowers it to Jac~\cite{jac2024}. \sigil{}
-reports up to 100\% measured skill adherence~\cite{sigil2026}. In the existing implementation, however, the harness runs AG-IR steps one at a time, even when two steps share no data and could potentially run in parallel
-
+reports up to 100\% measured skill adherence~\cite{sigil2026}. In the existing implementation, however, the harness runs AG-IR steps one at a time, even when two steps share no data and could potentially run in parallel.
 
 Unmodified \sigil{} already identifies candidates for such parallelism. Its concurrency pass
 groups consecutive steps into \emph{stages}: within a straight-line region (no branches, loops,
@@ -224,8 +223,6 @@ Three things are taken as given rather than checked: a declaration on code that 
 (above), a declaration on a model or DELEGATE step, which has no code of its own to check, and
 \sigil{}'s built-in tool table.
 
-
-
 \subsection{Dependences and the runtime alias guard}
 \label{sec:deps}
 
@@ -311,7 +308,7 @@ if _ilp_distinct([["fs", a_path, b_path]]) {   # runtime alias guard
 }
 \end{lstlisting}
 
-\paragraph{Two bugs we hit in upstream \sigil{}}
+\paragraph{Two bugs we hit}
 \begin{itemize}
 \item \emph{Late binding in \texttt{flow}.} Jac binds the variables of a \texttt{flow} expression
   when the pool thread starts, so \texttt{[flow f() for f in fns]} sometimes ran one step twice and
@@ -327,11 +324,10 @@ if _ilp_distinct([["fs", a_path, b_path]]) {   # runtime alias guard
 
 \subsection{Setup}
 
-\paragraph{Configurations} The same AG-IR is lowered four ways:
+\paragraph{Configurations} The same AG-IR is lowered three ways:
 \begin{itemize}
 \item \cfg{upstream}: unmodified \sigil{} v0.7.16 (commit \texttt{c62f8b4}), the version before our
   first change, on the same Jac version.
-\item \cfg{seq}: our compiler with stage lowering turned off, a sanity check.
 \item \cfg{carries}: our stage lowering with effect edges and guards turned off, the ablation. It
   keeps our WAR/WAW carry edges, so it is stricter than \sigil{}'s advice, but on this workload its
   stages are identical to \sigil{}'s advisory stages.
@@ -365,18 +361,18 @@ S05's last step reads the shared log, so it conflicts with each of the four writ
 again in M1.
 
 \paragraph{Record and replay} One live \cfg{upstream} run per task was recorded with Claude Sonnet,
-saving every model answer and its latency. All four configurations then replay the same answers
+saving every model answer and its latency. All three configurations then replay the same answers
 with the same latencies, so a different output means a race, and a different time comes from
 scheduling. Parallel configurations launch each stage's steps in a random order. A run is
 \emph{correct} when its report and every file it wrote are byte-equal to the first \cfg{upstream}
-replay. Overall there are 33 tasks and 1,240 runs (310 per configuration). Each task gets 5--20
+replay. Overall there are 33 tasks and 930 runs (310 per configuration). Each task gets 5--20
 runs, with the most on the hazard tasks. No replayed prompt lacked a recorded answer, and model-call counts were
 equal across configurations.
 
 \subsection{Static analysis}
 \label{sec:static}
 
-All 72 programs lowered from the 18 IRs (Appendix~C) in four configurations pass Jac's checker.
+All 54 programs lowered from the 18 IRs (Appendix~C) in three configurations pass Jac's checker.
 Table~\ref{tab:static} scores which step pairs share a stage against the oracle:
 \begin{itemize}
 \item \cfg{carries}, and so \sigil{}'s advice, puts 21 of the 26 truly conflicting pairs in one
@@ -414,9 +410,9 @@ Independent pairs in one stage (of 30) & 25 & 25 & 22 \\
 
 \subsection{Correctness and speed}
 
-\paragraph{Correctness (Table~\ref{tab:correct})} \cfg{upstream} and \cfg{seq}, which run
-every step in order, and \cfg{effects} are correct in all 310 of their runs; \cfg{carries} fails 81
-times:
+\paragraph{Correctness (Table~\ref{tab:correct})} \cfg{upstream}, which runs
+every step in order, and \cfg{effects} are each correct in all 310 of their runs; \cfg{carries}
+fails 81 times:
 \begin{itemize}
 \item 28 of 60 runs of S05 and S07, the skills that conflict as written;
 \item 13 of 40 runs of M1, which for \cfg{carries} is just S05 again, because \cfg{carries} ignores
@@ -438,10 +434,10 @@ Not every \cfg{effects} run could have gone wrong. Of its 310 runs:
 All 55 of the last group were correct. Still, we vary only the launch order, and code steps take
 milliseconds, so two of them may seldom overlap in time. Zero failures in 55 runs is modest
 evidence. The probes (Appendix~A) are the stronger test: their steps take 1\,s, and their
-1.96$\times$ speedups show that the steps did overlap.
+1.96--1.97$\times$ speedups show that the steps did overlap.
 
 \begin{table}[t]
-\caption{Correct runs per task where any configuration failed. \cfg{upstream} and \cfg{seq} were
+\caption{Correct runs per task where any configuration failed. \cfg{upstream} was
 always correct.}
 \label{tab:correct}
 \footnotesize
@@ -506,7 +502,7 @@ tool-free model steps in parallel and everything else in order'', would therefor
 \cfg{effects} on this workload, in both speed and correctness. Reading tool code matters when tool
 steps are slow. Here they take milliseconds, so stages of code gain nothing (0.95--1.06$\times$).
 In the probes, where each step takes 1\,s, \cfg{effects} runs two code steps in parallel at
-1.96$\times$ when their code is inferred pure (p6), when the guard finds their paths distinct
+1.96--1.97$\times$ when their code is inferred pure (p6), when the guard finds their paths distinct
 (p10), and when two shell commands write different files (p15). The simpler policy would run all
 three in order. Skills whose tools call networks or run builds would show this; our workload has
 none.
@@ -533,7 +529,7 @@ H00 \#0 / \#1 & 53.84 / 60.37 & 50.98 / 57.76 & 1.06 / 1.05$\times$ (same) \\
 
 \paragraph{Probes, live runs, regressions} Thirteen one-mechanism probes
 (Appendix~A) confirm these results. \cfg{carries} is wrong in all 35 runs of the 7 probes where two
-steps share a file, and \cfg{effects} is correct in all 65 of its runs, keeping 1.96$\times$ for
+steps share a file, and \cfg{effects} is correct in all 65 of its runs, keeping 1.96--1.97$\times$ for
 two parallel 1\,s steps and 2.91$\times$ for three. Live, with the model answering every call (2
 runs per configuration):
 \begin{itemize}
@@ -583,22 +579,17 @@ authored order.
 \item \emph{The workload.} It is small and agent-authored, and four of its pre-registered hazards
   never appeared in the IRs (S06, S08, S09, S10).
 \item \emph{Replay.} Replay reproduces recorded latency, not live variation.
-\item \emph{Trust.} Some declarations and the built-in table are trusted, and the inference has
-  known gaps (\S\ref{sec:effdomain}).
-
- The inference also has gaps, which a reviewer found by probing our
-code after the evaluation:
-\begin{itemize}
-\item a method called on a value that is not a parameter is assumed to have no outside effect,
-  even when that value is part of a parameter;
-\item a parameter reassigned in the body before it is used as a path keeps its original target;
-\item the shell table ignores options it does not know, such as \texttt{curl -D file}, which
-  writes a file;
-\item the guard compares real paths, so two names that differ only in case on a case-insensitive
-  file system, or two hard links, look distinct.
-\end{itemize}
-None of these cases occurs in our workload, and the tracer (\S\ref{sec:static}) found no missed
-effect in the 83 tool bodies. That is evidence for this workload, not a proof of soundness.
+\item \emph{Trust.} Some declarations and the built-in tool table are taken as given, not checked
+  (\S\ref{sec:effdomain}).
+\item \emph{Inference gaps.} Probing our code after the evaluation showed three. A method called on
+  a value that is not a parameter is assumed to have no outside effect, even when that value is part
+  of a parameter. A parameter reassigned before it is used as a path keeps its original target. The
+  shell table ignores options it does not know, such as \texttt{curl -D file}, which writes a file.
+\item \emph{Guard gaps.} The guard compares real paths, so two hard links, or two names that differ
+  only in case on a case-insensitive file system, look distinct.
+\item \emph{Soundness.} None of these gaps arises in our workload, and the tracer
+  (\S\ref{sec:static}) found no missed effect in the 83 tool bodies. That is evidence for this
+  workload, not a proof.
 \end{itemize}
 
 %% ---------------------------------------------------------------------------
@@ -610,7 +601,7 @@ Python, shell and built-in tools, check declared effects against the code, and t
 undeclared code as top. With carry RAW/WAR/WAW edges and a runtime alias guard, stages lower safely
 to \texttt{flow}/\texttt{wait}.
 
-In 1,240 replayed runs, our lowering was never wrong, including all 55 runs in which a writing step
+In 930 replayed runs, our lowering was never wrong, including all 55 runs in which a writing step
 ran beside another step, while the same stages without effects were wrong in 81 of 310 runs, 28 of
 60 of them on skills that conflict as written. Speed was unchanged
 where parallelism is safe: up to 2.79$\times$ on a synthetic skill and 1.44$\times$ on average over
@@ -624,7 +615,7 @@ Generative AI tools were utilized at different stages of this project to refine 
 literature, and support the development process. Claude Code (powered by Opus) and Antigravity (powered by Hydrogen) served
 as coding assistants, helping with code development, implementation, and debugging. All AI-generated suggestions and
 outputs were reviewed by the authors, who retain full responsibility for the accuracy, integrity, and content of the final
-manuscript, implementation, and findings
+manuscript, implementation, and findings.
 
 %% ---------------------------------------------------------------------------
 \bibliographystyle{ACM-Reference-Format}
@@ -638,7 +629,7 @@ manuscript, implementation, and findings
 Each probe ran 5 times per configuration with a random launch order; each step sleeps 1\,s or
 rewrites a shared JSON ledger. Probes call no real model: in p7 and p13, a
 stand-in model waits 1\,s and returns a fixed answer. ``Correct'' here means byte-equal to the first
-\cfg{seq} run. \cfg{upstream} matched \cfg{seq} on every probe to within 0.01\,s. Probe
+\cfg{upstream} run, and speedups are over \cfg{upstream}, which was correct in every run. Probe
 numbers follow the benchmark's history; p9, p12 and p14 are not part of it.
 
 \begin{table}[h]
@@ -656,7 +647,7 @@ p5 & two carries holding one path & 0/5 & 5/5, guard: authored order \\
 p6 & code inferred \texttt{pure} & 5/5 & 5/5, 1.96$\times$ \\
 p7 & two model calls & 5/5 & 5/5, 1.96$\times$ \\
 p8 & undeclared read-modify-write & 0/5 & 5/5, serialized \\
-p10 & distinct paths & 5/5 & 5/5, guard: 1.96$\times$ \\
+p10 & distinct paths & 5/5 & 5/5, guard: 1.97$\times$ \\
 p11 & carry WAR & 5/5 & 5/5, serialized \\
 p13 & three model calls & 5/5 & 5/5, 2.91$\times$ \\
 p15 & shell, different files & 5/5 & 5/5, guard: 1.96$\times$ \\
@@ -678,8 +669,8 @@ The changes are in \sigil{}'s \path{src/compiler/mechanical/}:
 \end{itemize}
 Against v0.7.16 they add 2,876 lines and remove 34, across 13 files.
 
-The two compile-time switches are \texttt{SIGIL\_ILP=0} (\cfg{seq}) and \texttt{SIGIL\_EFFECTS=0}
-(\cfg{carries}). \texttt{SIGIL\_ILP\_SHUFFLE=1} randomizes launch order.
+The compile-time switch \texttt{SIGIL\_EFFECTS=0} selects \cfg{carries}. At run time,
+\texttt{SIGIL\_ILP\_SHUFFLE=1} randomizes launch order.
 
 New or extended unit tests, counted per file: 14 for effects, 9 for shell effects, 30 for
 concurrency (8 before), 65 for the compiler (60 before), and 60 for lowering regressions (58
