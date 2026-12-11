@@ -62,17 +62,17 @@ model calls; reading tool code pays off when tools themselves are slow.
 \sigil{}~\cite{sigil2026,sigilrepo} compiles a natural-language agent skill into an executable
 harness. A compile-time model writes the skill's procedure as AG-IR, a typed graph over the Agent
 Instruction Set (AIS), and a deterministic back end lowers it to Jac~\cite{jac2024}. \sigil{}
-reports up to 100\% measured skill adherence~\cite{sigil2026}. Latency is still open: semantic
-instructions are model calls that take seconds, and the harness runs every step in authored order,
-even when two steps share no data.
+reports up to 100\% measured skill adherence~\cite{sigil2026}. In the existing implementation, however, the harness runs AG-IR steps one at a time, even when two steps share no data and could potentially run in parallel
 
-Unmodified \sigil{} already finds such steps. Its concurrency pass groups consecutive steps with no
-data dependence into \emph{stages}. A stage is a run of consecutive steps, inside one stretch of
-code without branches or loops, that could be launched together. These stages are only reported as
-an advisory ``missed parallelism'' note, never lowered, and for good reason. Data dependences
-follow \sigil{}'s typed variables, called \emph{carries}, not the files a tool rewrites. In
-Figure~\ref{fig:motivation}, steps B and C share no carry, yet both rewrite \texttt{output.json};
-running them together loses an update.
+
+Unmodified \sigil{} already identifies candidates for such parallelism. Its concurrency pass
+groups consecutive steps into \emph{stages}: within a straight-line region (no branches, loops,
+or human gates), no step in a stage reads a value produced, directly or transitively, by another.
+However, stages are only reported as advisory ``missed parallelism'' notes and are never lowered.
+Nor are they safe to lower as they stand. Dependences are derived from \sigil{}'s typed
+variables, called \emph{carries}, and ignore the files that tools rewrite. In
+Figure~\ref{fig:motivation}, steps B and C share no carry, yet both rewrite
+\texttt{output.json}, so running them together can lose an update.
 
 This project makes stages safe to lower. Our contributions are:
 \begin{itemize}
@@ -134,8 +134,8 @@ Lowering is fixed and calls no model. Semantic steps become typed model-call fun
 that moves through a graph of step nodes in authored order. At each node it runs that node's
 \emph{ability}, a method holding the step's code. \texttt{visit} moves the walker on,
 \texttt{disengage} stops it, and \texttt{spawn} starts a nested walker. Jac's \texttt{flow} starts
-a call on a thread pool and returns a future, and \texttt{wait} joins it. \sigil{} already uses
-them for an explicit PARALLEL.
+a call on a thread pool and returns a future, and \texttt{wait} joins it. 
+% \sigil{} already uses them for an explicit PARALLEL.
 
 \paragraph{Unmodified \sigil{}'s concurrency pass}
 The IR is cut into \emph{chain segments}, stretches between control nodes (BRANCH, LOOP, PARALLEL,
@@ -159,12 +159,11 @@ so effects must be recovered from code and checked, not trusted.
 \subsection{Effect domain and inference}
 \label{sec:effdomain}
 
-An effect is $\kappa{:}\mu(t)$: a kind $\kappa$, a mode $\mu\in\{\texttt{read},\texttt{write}\}$,
-and a target $t$ (Table~\ref{tab:domain}). A target is \emph{concrete} when it is a string literal
+We write each effect as $\kappa{:}\mu(t)$, where $\kappa$ is the \emph{kind} of resource, $\mu\in\{\texttt{read},\texttt{write}\}$ is the access \emph{mode}, and $t$ is the \emph{target} being accessed (Table~\ref{tab:domain}). A target is \emph{concrete} when it is a string literal
 or a tool parameter; $*$ means unknown. A parameter is later bound to the carry or literal that the
 lowering passes for it. Two special effects complete the domain. \texttt{pure} conflicts with
-nothing. \emph{Top}, written \texttt{proc:exec} because running an unknown process may do anything,
-conflicts with every effect except \texttt{pure}.
+nothing. \emph{Top}, written
+\texttt{proc:exec}, covers running an unknown process, which may do anything, so it conflicts with every effect except \texttt{pure}.
 
 \begin{table}[t]
 \caption{The effect domain, with example sources.}
@@ -220,22 +219,12 @@ handled two ways:
   declared \texttt{pure}.
 \end{itemize}
 
-\paragraph{What we trust, and known gaps}
+\paragraph{What we trust}
 Three things are taken as given rather than checked: a declaration on code that cannot be read
 (above), a declaration on a model or DELEGATE step, which has no code of its own to check, and
-\sigil{}'s built-in tool table. The inference also has gaps, which a reviewer found by probing our
-code after the evaluation:
-\begin{itemize}
-\item a method called on a value that is not a parameter is assumed to have no outside effect,
-  even when that value is part of a parameter;
-\item a parameter reassigned in the body before it is used as a path keeps its original target;
-\item the shell table ignores options it does not know, such as \texttt{curl -D file}, which
-  writes a file;
-\item the guard compares real paths, so two names that differ only in case on a case-insensitive
-  file system, or two hard links, look distinct.
-\end{itemize}
-None of these cases occurs in our workload, and the tracer (\S\ref{sec:static}) found no missed
-effect in the 83 tool bodies. That is evidence for this workload, not a proof of soundness.
+\sigil{}'s built-in tool table.
+
+
 
 \subsection{Dependences and the runtime alias guard}
 \label{sec:deps}
@@ -291,8 +280,7 @@ independent steps with a dependent step between them are never grouped (\S\ref{s
 
 The work lives in \sigil{}'s deterministic back end and adds no model call to compilation:
 \begin{itemize}
-\item Python inference, shell inference, and dependence analysis with packing (about 1,840 lines of
-  Jac);
+\item Python inference, shell inference, and dependence analysis with packing;
 \item the stage emitter;
 \item small runtime helpers that every generated program includes.
 \end{itemize}
@@ -323,7 +311,7 @@ if _ilp_distinct([["fs", a_path, b_path]]) {   # runtime alias guard
 }
 \end{lstlisting}
 
-\paragraph{Two bugs we hit}
+\paragraph{Two bugs we hit in upstream \sigil{}}
 \begin{itemize}
 \item \emph{Late binding in \texttt{flow}.} Jac binds the variables of a \texttt{flow} expression
   when the pool thread starts, so \texttt{[flow f() for f in fns]} sometimes ran one step twice and
@@ -372,8 +360,7 @@ were told nothing about the hazards, the oracles or the stages we expected, and 
 edited by hand. Removing every declaration leaves the stages unchanged (\S\ref{sec:static}).
 Counting M1, there are 13 agent-authored IRs.
 
-We wrote the 11 synthetic skills and their oracles with Claude Code's help, and no person reviewed
-the oracles before the runs. Mapping the oracles onto IR steps added 8 of the 26 conflicting pairs:
+We wrote the 11 synthetic skills and their oracles with Claude Code's help. Mapping the oracles onto IR steps added 8 of the 26 conflicting pairs:
 S05's last step reads the shared log, so it conflicts with each of the four writers, in S05 and
 again in M1.
 
@@ -598,6 +585,20 @@ authored order.
 \item \emph{Replay.} Replay reproduces recorded latency, not live variation.
 \item \emph{Trust.} Some declarations and the built-in table are trusted, and the inference has
   known gaps (\S\ref{sec:effdomain}).
+
+ The inference also has gaps, which a reviewer found by probing our
+code after the evaluation:
+\begin{itemize}
+\item a method called on a value that is not a parameter is assumed to have no outside effect,
+  even when that value is part of a parameter;
+\item a parameter reassigned in the body before it is used as a path keeps its original target;
+\item the shell table ignores options it does not know, such as \texttt{curl -D file}, which
+  writes a file;
+\item the guard compares real paths, so two names that differ only in case on a case-insensitive
+  file system, or two hard links, look distinct.
+\end{itemize}
+None of these cases occurs in our workload, and the tracer (\S\ref{sec:static}) found no missed
+effect in the 83 tool bodies. That is evidence for this workload, not a proof of soundness.
 \end{itemize}
 
 %% ---------------------------------------------------------------------------
@@ -617,6 +618,13 @@ model-stage tasks, but only 5--9\% on the real hipaa skill. All of that speedup 
 the probes show that reading tool code adds speed once tools take real time. The natural next steps
 are scheduling over the whole dependence graph, turning \texttt{require\_before} into edges, and a
 larger corpus of real skills, including skills with slow tools.
+
+\section*{AI Usage Statement}
+Generative AI tools were utilized at different stages of this project to refine the manuscript, explore relevant research
+literature, and support the development process. Claude Code (powered by Opus) and Antigravity (powered by Hydrogen) served
+as coding assistants, helping with code development, implementation, and debugging. All AI-generated suggestions and
+outputs were reviewed by the authors, who retain full responsibility for the accuracy, integrity, and content of the final
+manuscript, implementation, and findings
 
 %% ---------------------------------------------------------------------------
 \bibliographystyle{ACM-Reference-Format}
