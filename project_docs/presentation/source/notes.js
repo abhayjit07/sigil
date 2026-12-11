@@ -46,29 +46,29 @@ Case three is the interesting one. The steps use two different names, like path 
 The code inside each step doesn't change. Only the moment it starts changes.`,
   point:`The word flow, then wait, then the else branch.`,
   hand:`Now Vinay will show it running.` },
-{ who:"Vinay", time:"4:50 to 5:05 on this slide, then the demo video to 8:45", say:
+{ who:"Vinay", time:"4:50 to 5:05 on this slide, then the demo video to 8:55", say:
 `Thanks. I'll show three things. Is it safe? Is it faster? And what happens when two names are really one file? At the end, I'll run it once with a live model.`,
   hand:`(After the video) Shankhanil will show what we measured.` },
-{ who:"Shankhanil", time:"8:45 to 9:20", say:
+{ who:"Shankhanil", time:"8:55 to 9:30", say:
 `The demo was a few runs. To measure this properly, we had to remove luck. A model can give a different answer every time, so we recorded its answers once, along with how long each one took.
 
 Then four versions replay the same answers: Sigil today, ours with parallel turned off, a version that looks only at shared data, and ours. The answers and delays never change. So if the output is different, it is a race. We ran each version 310 times, over 33 tasks.`,
   point:`Record, then replay, then compare.` },
-{ who:"Shankhanil", time:"9:20 to 10:05", say:
+{ who:"Shankhanil", time:"9:30 to 10:15", say:
 `First, is it correct? Sigil today runs everything in order, so it is always right. If we run steps together by looking only at the data they share, 81 of 310 runs go wrong. With our analysis, all 310 runs are correct.
 
 To be fair about the 81: 28 come from skills exactly as they were written. 13 come from a version where we gave the tools false declarations on purpose. And 40 come from a stress test, where we slowed the tools down to make the race easier to hit.
 
 This is strong evidence for these tasks. It is not a proof.`,
   point:`The middle bar, then the three numbers on the right.` },
-{ who:"Shankhanil", time:"10:05 to 10:55", say:
+{ who:"Shankhanil", time:"10:15 to 11:05", say:
 `Second, is it faster? Yes, when the model calls are independent. Our best case is the code review from the start, at 2.79 times faster. That is a skill we wrote ourselves. On the real HIPAA skill, we gain only five to nine percent, because one long model call takes most of the time.
 
 Across the 14 tasks that run a model call inside a stage, the average is 1.44 times.
 
 All of this speedup comes from model calls, because our tools finish in milliseconds. When tools are slow, reading their code pays off too. In small tests with one-second tools, two steps ran almost twice as fast.`,
   point:`The tall bars on the left, then the HIPAA bars.` },
-{ who:"Shankhanil", time:"10:55 to 11:35", say:
+{ who:"Shankhanil", time:"11:05 to 11:45", say:
 `To sum up: Sigil could already see which steps share no data. We added what it was missing, which files and resources each step touches. Now it can run steps together, and in our tests the result was always right.
 
 There are limits. Our workload is small, and mostly skills we wrote. Our analysis still has known gaps. And on these tasks, a simpler rule, to overlap only the model calls, would do just as well. Next, we want to try real skills with slow tools.

@@ -1,0 +1,62 @@
+---
+name: two_names
+description: Demo only, not part of the evaluation. Two steps each add an entry to the file the request names.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: TwoNamesAgent
+  carries:
+    task: { type: str, role: input }
+    file_a: { type: str, produced_by: pick_a }
+    file_b: { type: str, produced_by: pick_b }
+nodes:
+  - { id: pick_a, type: COMPUTE, owner: code, reads: [task], writes: [file_a] }
+  - { id: pick_b, type: COMPUTE, owner: code, reads: [task], writes: [file_b] }
+  - { id: save_a, type: COMPUTE, owner: code, reads: [file_a], writes: [] }
+  - { id: save_b, type: COMPUTE, owner: code, reads: [file_b], writes: [] }
+  - { id: done, type: RETURN, owner: code, reads: [file_a, file_b], writes: [] }
+edges:
+  - { from: pick_a, to: pick_b }
+  - { from: pick_b, to: save_a }
+  - { from: save_a, to: save_b }
+  - { from: save_b, to: done }
+tools:
+  pick_a_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [pick_a]
+    body: |
+      import re
+      return re.findall(r'\S+\.json', task)[0]
+  pick_b_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [pick_b]
+    body: |
+      import re
+      return re.findall(r'\S+\.json', task)[1]
+  save_a_fn:
+    sig: "(ledger: str) -> str"
+    surface: COMPUTE
+    serves: [save_a]
+    body: |
+      import json, os, time
+      d = json.load(open(ledger)) if os.path.exists(ledger) else {}
+      time.sleep(1.0)
+      d['A'] = 'saved'
+      json.dump(d, open(ledger, 'w'), sort_keys=True)
+      return 'ok'
+  save_b_fn:
+    sig: "(ledger: str) -> str"
+    surface: COMPUTE
+    serves: [save_b]
+    body: |
+      import json, os, time
+      d = json.load(open(ledger)) if os.path.exists(ledger) else {}
+      time.sleep(1.0)
+      d['B'] = 'saved'
+      json.dump(d, open(ledger, 'w'), sort_keys=True)
+      return 'ok'

@@ -1905,6 +1905,68 @@ None of these is exercised by the evaluated workload.
 **Open questions**
 - [ ] Who speaks which part?
 
+### 2026-12-10: Edited demo video, demo commands and timed narration (Vinay, with Claude Code)
+
+This replaces the demo storyboard of the previous presentation entry, and the statement there that the demo commands do not exist. The planned `guard` scene is now called `names`.
+
+**Decisions (Vinay).** Claude Code records the demo. It must be a proper edited video: no VS Code or other applications visible, a sidebar that explains each moment, slides in between with the setup and configuration, and a results slide right after each demo. Title bar, sidebar and in-between slides follow the deck's template.
+
+**Implementation.**
+- `experiments/demo/demo.py`: scenes `setup`, `analyze`, `race`, `speed`, `names`, `live`. Every version gets its own jac project under `DEMO_WORK`.
+- `experiments/demo/demo_runner.jac`: runs one compiled agent with recorded or live model calls and writes its events.
+- `experiments/demo/two_names.agir`: the small program of scene 4, made for the demo. It is not part of the evaluation. Its parameter was first called `path`, and Sigil bound it to the file name in the task by itself, so it is now `ledger`.
+- `experiments/demo/record.py`: runs a scene in an isolated 84x25 terminal and saves the output with timestamps.
+- `experiments/demo/render.py`: turns takes and slides into the video. Its `EDIT` list holds every cut, pause and speed change, and `SAY` holds the narration.
+- `project_docs/presentation/demo/`: `demo.mp4`, `demo.srt`, `demo_slides.pptx` and `.pdf` (28 slides: setup, 5 "what we run", 16 recording frames, 5 results, recap), `takes/` and `source/`.
+- `project_docs/presentation/`: the demo part of `script.md` is now generated from `demo/source/timeline.json`. The times on slides 8 to 12 moved by up to 10 s in `notes.js` and in the notes of `sigil_effects.pptx`. No slide changed.
+
+**How to run.** `python3 experiments/demo/demo.py setup`, then `DEMO_RESULTS=<file> python3 experiments/demo/record.py <scene> <scene>.json` for each scene, then `python3 experiments/demo/render.py` (needs ffmpeg, pdftoppm, pillow and pyte). The demo slides are built by joining `lib_head.js`, `demo_body.js` and `lib_foot.js`, with `SKILL`, `FONTS`, `NODE_PATH`, `RESULTS` and `IDS` set, and then exported to PDF from PowerPoint.
+
+**Results of the takes used** (Apple M4, jac 0.37.25, `SIGIL_ILP_SHUFFLE=1`):
+
+| Scene | Data only or Sigil today | Ours | Take length |
+|---|---|---|---|
+| 1 analyze (S05, declarations removed) | Data only: 1 group of 5 steps | 5 groups; analysis 3.25 ms | 22.0 s |
+| 2 race (S05, 10 runs each) | Data only: 7 of 10 right (run 1 lost `rows`; runs 5 and 8 crashed on a half-written log) | 10 of 10 right | 44.3 s |
+| 3 speed (S01, replay) | Sigil today: 17.354 s | 6.222 s, 2.789x, `review.md` identical | 26.0 s |
+| 4 names, `a.json` + `b.json` | - | check: parallel, 1.064 s, both entries saved | 23.1 s (both runs) |
+| 4 names, `a.json` + `./a.json` | - | check: serialized, 2.075 s, both entries saved | |
+| 5 live (S01, Claude Sonnet, 1 run each) | Sigil today: 15.074 s, 3 calls | 5.055 s, 2.982x, 3 calls | 27.3 s |
+
+These are the first takes made with the finished demo program; none was picked over another. Two trial runs while building it gave a race of 5 of 10 against 10 of 10, and a speedup of 2.76x.
+
+**What the video is and is not.**
+- The terminal text is the programs' real output at its recorded times, drawn in the deck's style. It is not a screen capture. The typed command line is drawn by `render.py`.
+- Waits for programs to start are cut, some screens are held longer, and the ten race runs play at 2x speed (marked on screen). The timers in scenes 3 and 5 play at normal speed.
+- The video has no sound. The narration is 395 words.
+
+**Verification.** All five scenes exit 0. `demo.mp4` is 227.6 s (6,828 frames, 1920x1080, 30 fps, H.264, 6.5 MB) and decodes without errors. `demo_slides.pptx` and `sigil_effects.pptx` pass the pptx validator. The 28 slides and a frame about every 6 s of the video were checked by eye. With the slides at 7:55, the whole presentation is planned at 11:45, inside the 12 minute limit but with only 15 s to spare. It has not been timed with real speakers.
+
+**Next steps.** Record the narration, then join the slides and the demo video.
+
+**Open questions**
+- [ ] Who speaks which part? (still open from the previous entry)
+
+### 2026-12-10: Checked which carry dependences upstream tracks: RAW only (Vinay, with Claude Code)
+
+**Analysis.** Question: did upstream's carries cover only read-after-write? Yes. On `main`, `concurrency.jac` `_data_deps` adds an edge only from a carry's producer to its reader. `_producers` keeps one producer per carry, the last writer. A throwaway probe ran `extract_concurrency` on chains of COMPUTE steps with no tools (not added to the repo). Stages returned:
+
+| Chain (in order) | `main` | branch, `SIGIL_EFFECTS=0` | branch, effects on |
+|---|---|---|---|
+| RAW: a writes x; b reads x | [a] [b] | [a] [b] | [a] [b] |
+| WAR: a reads x; b writes x | **[a, b]** | [a] [b] | [a] [b] |
+| WAW: a writes x; b writes x | **[a, b]** | [a] [b] | [a] [b] |
+| a writes x; b reads x; c writes x | **[a, b, c]** | [a] [b] [c] | [a] [b] [c] |
+
+- In the last chain upstream also loses the RAW edge a -> b, because c replaces a as the producer of x.
+- Upstream's stages were advisory text only: its `compiler.jac` never calls `extract_concurrency`, so the missing edges caused no race there.
+- The carries-only ablation (`SIGIL_EFFECTS=0`) includes our WAR and WAW carry edges, so it is stronger than upstream's own analysis.
+
+**Open questions**
+- [ ] The explicit PARALLEL branch check (G6_PAR, `extract_concurrency`) still compares only one branch's `writes` with another's `reads`, on `main` and on this branch. Two branches that both list the same carry in `writes` are not flagged by that check. Found by reading the code, not tested. Does it need a WAW case?
+
+**How it was verified.** `jac run --no-serve src/compiler/mechanical/probe.jac` in scratch copies of `main` and of this working tree, jac 0.37.25. No source file changed and no test suite was run.
+
 ## Files touched so far
 
 | Area | Files |
@@ -1926,3 +1988,4 @@ None of these is exercised by the evaluated workload.
 | Final evaluation (2026-12-10) | `experiments/final_eval/` (skills, oracles, tasks, `author_prompt.md`, `authoring/`, `irs/`, `irs_stripped/`, `lowered/`, `runs/`, `results/`, `validate_ir.jac`, `run_eval.py`, `make_tables.py`, `tools/census.jac`, `census_upstream.jac`, `bench_final.py`, `claude-count.sh`, `record_author.py`, `summarize_calls.py`, `finish_pipeline.sh`), `project_docs/FINAL_EVALUATION.md`, `project_docs/report/main.tex`, `main.pdf`, `.gitignore` |
 | Final-evaluation fixes (2026-12-10) | `src/compiler/mechanical/compiler.jac` (guard fallback not shuffled), `compiler.test.jac`, `assets/osp_runtime.py.txt`, `experiments/effects/trace_effects.py` (pseudo-files, JSON retry), `experiments/effects/replay_runner.jac` (name-resolving unpickler), `experiments/effects/spawn_probe_results.json` (re-run) |
 | Presentation (2026-12-10) | `project_docs/presentation/` (`sigil_effects.pptx`, `sigil_effects.pdf`, `script.md`, `fonts/`, `source/`) |
+| Demo video (2026-12-10) | `experiments/demo/` (`demo.py`, `demo_runner.jac`, `two_names.agir`, `record.py`, `render.py`), `project_docs/presentation/demo/`, `project_docs/presentation/script.md`, `sigil_effects.pptx` (notes only), `source/mkscript.js`, `source/notes.js` |
