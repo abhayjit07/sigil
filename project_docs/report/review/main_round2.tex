@@ -1,0 +1,616 @@
+%% CSE 583 final report: Parallelizing AG-IR with Effect Inference
+%% ACM Conference Proceedings master template (acmart, sigconf).
+%% Build: tectonic main.tex
+\documentclass[sigconf,nonacm]{acmart}
+
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{listings}
+
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+\setlength{\emergencystretch}{2em}
+
+\lstdefinelanguage{jac}{
+  morekeywords={if,elif,else,for,in,flow,wait,def,try,except,raise,self},
+  sensitive=true, morecomment=[l]{\#}, morestring=[b]"
+}
+\lstset{language=jac, basicstyle=\ttfamily\scriptsize, keywordstyle=\bfseries,
+  columns=fullflexible, keepspaces=true, frame=tb, xleftmargin=2pt,
+  aboveskip=3pt, belowskip=1pt}
+
+\newcommand{\sigil}{\textsc{Sigil}}
+\newcommand{\cfg}[1]{\textsf{#1}}
+
+\begin{document}
+
+\title{Parallelizing AG-IR with Effect Inference}
+\subtitle{CSE 583 Advanced Compilers, Final Project Report (Group 2)}
+
+\author{Abhayjit Singh Gulati, Adithyan Raja, Shankhanil Borthakur, Sri Satya Vinay Venneti}
+\affiliation{\institution{University of Michigan}\city{Ann Arbor}\state{MI}\country{USA}}
+\renewcommand{\shortauthors}{Gulati, Raja, Borthakur, and Venneti}
+
+\begin{abstract}
+\sigil{} compiles an agent skill into AG-IR, a typed graph of model calls, tool calls and control
+flow, and lowers it to a Jac program that runs every step in the order the author wrote it.
+\sigil{} already finds neighbouring steps that share no data, but only reports them as advice,
+because data dependences say nothing about the files and other resources a step touches. We add
+effect inference to \sigil{}'s deterministic back end. It reads each tool's Python or shell code
+and checks any effects the author declared against that code. Code it cannot read counts as
+touching everything, unless the author declared its effects, in which case the declaration is
+trusted and flagged. Steps with no data or effect conflict form \emph{stages} that run in
+parallel, with a runtime check for file paths that may name the same file. Over 1,240 replayed
+runs with random launch orders, our lowering was correct in all 310 of its runs. Running the same
+stages without effects, which is what acting on \sigil{}'s advice amounts to, was wrong in 81 of
+310. On tasks whose stages contain model calls, our lowering is 1.44$\times$ faster on average
+(geometric mean), and up to 2.79$\times$ on a synthetic skill. A real compliance skill gains only
+5--9\%, because one long model call dominates it.
+\end{abstract}
+
+\keywords{agent skills, intermediate representation, effect inference, automatic parallelization}
+
+\maketitle
+
+%% ---------------------------------------------------------------------------
+\section{Introduction}
+
+\sigil{}~\cite{sigil2026,sigilrepo} compiles a natural-language agent skill into an executable
+harness. A compile-time model writes the skill's procedure as AG-IR, a typed graph over the Agent
+Instruction Set (AIS), and a deterministic back end lowers it to Jac~\cite{jac2024}. \sigil{}
+reports up to 100\% measured skill adherence~\cite{sigil2026}. Latency is still open: semantic
+instructions are model calls that take seconds, and the harness runs every step in authored order,
+even when two steps share no data.
+
+Unmodified \sigil{} already finds such steps. Its concurrency pass groups consecutive steps with no
+data dependence into \emph{stages}. A stage is a run of consecutive steps, inside one stretch of
+code without branches or loops, that could be launched together. These stages are only reported as
+an advisory ``missed parallelism'' note, never lowered, and for good reason. Data dependences
+follow \sigil{}'s typed variables, called \emph{carries}, not the files a tool rewrites. In
+Figure~\ref{fig:motivation}, steps B and C share no carry, yet both rewrite \texttt{output.json};
+running them together loses an update.
+
+This project makes stages safe to lower. Our contributions are:
+\begin{itemize}
+\item static inference of the effects of each tool's code (\S\ref{sec:method});
+\item dependence edges built from both carries and effects, with a runtime alias check, and the
+  lowering of stages to Jac's \texttt{flow}/\texttt{wait} (\S\ref{sec:method}--\ref{sec:impl});
+\item an evaluation against unmodified \sigil{}, including an ablation without effects
+  (\S\ref{sec:results}).
+\end{itemize}
+
+\begin{figure}[t]
+\begin{lstlisting}[language={},morekeywords={}]
+nodes:                         # two consecutive steps
+  - {id: B, type: ACT, tool: save_summary,
+     reads: [summary],  writes: [save_status]}
+  - {id: C, type: ACT, tool: save_metadata,
+     reads: [metadata], writes: [metadata_status]}
+tools:
+  save_summary:                # save_metadata: same, key "metadata"
+    sig: "(summary) -> str"
+    body: |
+      def save_summary(summary):
+          d = json.load(open("output.json"))
+          d["summary"] = summary
+          json.dump(d, open("output.json", "w"))
+          return "saved"
+\end{lstlisting}
+\vspace{-2pt}
+{\small
+\begin{tabular}{@{}p{0.24\columnwidth}>{\raggedright\arraybackslash}p{0.72\columnwidth}@{}}
+Carries only: & B and C share no carry $\Rightarrow$ one stage (\sigil{}'s advice); they race. \\
+With effects: & both bodies are inferred to have \texttt{fs:read(output.json)} and
+\texttt{fs:write(output.json)} $\Rightarrow$ conflict $\Rightarrow$ separate stages.
+\end{tabular}}
+\caption{Why carries are not enough: two AG-IR steps, written in AG-IR's YAML form, and one of
+their tools.}
+\label{fig:motivation}
+\Description{AG-IR YAML for two steps whose tools both rewrite output.json.}
+\end{figure}
+
+%% ---------------------------------------------------------------------------
+\section{Background}
+\label{sec:background}
+
+\paragraph{AIS and AG-IR}
+Following the \sigil{} paper~\cite{sigil2026}, AIS instructions are \emph{semantic} (SELECT,
+EXTRACT, MUTATE and GENERATE, which are typed model calls), \emph{delegated} (DELEGATE, a
+tool-using sub-agent), \emph{executable} (COMPUTE, OBSERVE and ACT, which are code and tool calls)
+or \emph{control} (BRANCH, LOOP, PARALLEL, CALL and RETURN). An AG-IR program is written in YAML
+(Figure~\ref{fig:motivation}). Each step (node) names the carries it reads and writes; an
+executable step names a tool whose code is a Python \texttt{body} or a shell \texttt{command}.
+Upstream AG-IR can also state ordering constraints between steps (``\texttt{require\_before}: step
+$a$ must run before step $b$''). This project adds an optional \texttt{effects} list on a step or a
+tool (\S\ref{sec:effdomain}).
+
+\paragraph{Lowering to Jac}
+Lowering is fixed and calls no model. Semantic steps become typed model-call functions
+(byLLM~\cite{mtp2025}), and carries become fields of a \emph{walker}. A Jac walker is an object
+that moves through a graph of step nodes in authored order. At each node it runs that node's
+\emph{ability}, a method holding the step's code. \texttt{visit} moves the walker on,
+\texttt{disengage} stops it, and \texttt{spawn} starts a nested walker. Jac's \texttt{flow} starts
+a call on a thread pool and returns a future, and \texttt{wait} joins it. \sigil{} already uses
+them for an explicit PARALLEL.
+
+\paragraph{Unmodified \sigil{}'s concurrency pass}
+The IR is cut into \emph{chain segments}, stretches between control nodes (BRANCH, LOOP, PARALLEL,
+RETURN). Inside a segment, a greedy pass walks the steps in order and closes the open stage when the
+next step reads a carry written by a stage member (read-after-write, RAW). Stages of two or more
+steps produce the advisory note; nothing is lowered.
+
+\paragraph{Related work}
+Bernstein's conditions~\cite{bernstein1966} state when two program segments may run in parallel:
+neither may write what the other reads or writes. Effect systems~\cite{lucassen1988} approximate
+side effects statically for scheduling. Deterministic Parallel Java~\cite{dpj2009} checks effect
+annotations so that parallel tasks do not interfere. LLMCompiler~\cite{llmcompiler2024} runs
+independent function calls in parallel from a graph built by an LLM planner, and trusts the
+planner's dependences. In our setting the graph is explicit, but tools are opaque Python and shell,
+so effects must be recovered from code and checked, not trusted.
+
+%% ---------------------------------------------------------------------------
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Effect domain and inference}
+\label{sec:effdomain}
+
+An effect is $\kappa{:}\mu(t)$: a kind $\kappa$, a mode $\mu\in\{\texttt{read},\texttt{write}\}$,
+and a target $t$ (Table~\ref{tab:domain}). A target is \emph{concrete} when it is a string literal
+or a tool parameter; $*$ means unknown. A parameter is later bound to the carry or literal that the
+lowering passes for it. Two special effects complete the domain. \texttt{pure} conflicts with
+nothing. \emph{Top}, written \texttt{proc:exec} because running an unknown process may do anything,
+conflicts with every effect except \texttt{pure}.
+
+\begin{table}[t]
+\caption{The effect domain, with example sources.}
+\label{tab:domain}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Kind & Target & \texttt{read} from & \texttt{write} from \\
+\midrule
+\texttt{fs} & path & \texttt{open(p)}, \texttt{os.listdir}, \texttt{cat p} & \texttt{open(p,"w")}, \texttt{os.remove}, \texttt{> p} \\
+\texttt{net} & URL & \texttt{requests.get(u)} & \texttt{requests.post(u)}, sockets \\
+\texttt{env} & variable & \texttt{os.environ[k]} & \texttt{os.environ[k] = v} \\
+\texttt{carry} & parameter & --- & in-place mutation (\texttt{p.append(x)}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Python}
+An AST walk maps the calls it models to effects: \texttt{open}, \texttt{pathlib},
+\texttt{os}/\texttt{shutil} file operations, HTTP and socket calls, \texttt{os.environ}, and
+in-place mutation of a parameter. An \texttt{open} whose mode is not a constant counts as a write.
+A target is resolved when it is a literal, a parameter, or a local assigned once from one of
+those; otherwise it is $*$. The pass is \emph{sound by refusal}: it answers ``unknown'' when it
+sees any of the following:
+\begin{itemize}
+\item dynamic code (\texttt{exec}, \texttt{eval}, \texttt{\_\_import\_\_}, \texttt{setattr});
+\item an import outside its lists of modelled and pure modules;
+\item a call to a function it cannot see;
+\item an unknown method on a parameter.
+\end{itemize}
+
+\paragraph{Shell}
+A command string is split at pipes, \texttt{\&\&}, \texttt{;} and redirections. Each command is
+looked up in a table of which operands it reads and writes (\texttt{wc} and \texttt{grep} read;
+\texttt{cp} reads its source and writes its destination). Unlisted commands, command substitution,
+here-docs and operand-changing options such as \texttt{find -exec} are unknown.
+
+\paragraph{Other steps}
+\sigil{}'s built-in tools take their effects from \sigil{}'s tool table; for example,
+\texttt{write\_file} is \texttt{fs:write} of its path argument. A model step without tools is
+\texttt{pure}, and one that drives tools is top. An OBSERVE or ACT step without code defaults to a
+read or a write of $*$.
+
+\paragraph{Declarations, and code that cannot be read}
+A declared \texttt{effects} list is checked against the code. Any inferred effect it misses is
+added and flagged ``declared$\neq$code'', and a false \texttt{pure} is dropped. Unreadable code is
+handled two ways:
+\begin{itemize}
+\item \emph{With no declaration}, it is top.
+\item \emph{With a declaration}, the declaration is kept and flagged \texttt{unverified}. This is
+  the one case where we must trust the author, as for a third-party library. In our workload it
+  arises once: S09's PyYAML tool, which its author declared \texttt{pure}.
+\end{itemize}
+
+\subsection{Dependences and the runtime alias guard}
+\label{sec:deps}
+
+For two steps $u$ before $v$ in one chain segment, there is a \emph{static edge}, and $u$ and $v$
+never share a stage, when either of the following holds:
+\begin{enumerate}
+\item \emph{Carry dependence}: $v$ reads a carry $u$ writes (RAW), writes one $u$ reads (WAR), or
+  writes one $u$ writes (WAW). Unmodified \sigil{} tracks only RAW, but once steps run on threads,
+  WAR and WAW pairs race too.
+\item \emph{Effect conflict}: the steps have two effects that conflict under Table~\ref{tab:guard}
+  (top conflicts with any non-pure effect).
+\end{enumerate}
+These are Bernstein's conditions~\cite{bernstein1966}, applied to carries and to external
+resources. When targets are concrete but different (Table~\ref{tab:guard}, row 2), the names may
+still hold one value at run time: for example, two carries may hold the same path. Such a pair gets
+no static edge. Instead it becomes a \emph{guard pair}, checked just before the stage runs:
+\begin{itemize}
+\item files are compared by real path, or by one containing the other;
+\item carries are compared by object identity;
+\item URLs and environment variables are compared as strings.
+\end{itemize}
+If any guard pair in a stage aliases, the \emph{whole} stage runs in authored order.
+
+\begin{table}[t]
+\caption{When two effects of steps $u$ and $v$ constrain each other.}
+\label{tab:guard}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Same kind, at least one write, and \ldots & Result \\
+\midrule
+targets equal, or either is $*$ & static edge: never in one stage \\
+both concrete, different names & guard pair: checked at run time \\
+\midrule
+different kinds, or both reads & no constraint \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Stage packing}
+\label{sec:pack}
+
+We keep the upstream greedy pass, which walks each segment in order and closes a stage at an edge,
+but edges now include WAR, WAW and effect conflicts. A step may join a stage only if its lowered
+code can move into a method. That rules out steps that use \texttt{visit}, \texttt{disengage},
+early \texttt{return}, or nested \texttt{spawn}/\texttt{flow}. Packing is contiguous: two
+independent steps with a dependent step between them are never grouped (\S\ref{sec:limits}).
+
+%% ---------------------------------------------------------------------------
+\section{Implementation}
+\label{sec:impl}
+
+The work lives in \sigil{}'s deterministic back end and adds no model call to compilation:
+\begin{itemize}
+\item Python inference, shell inference, and dependence analysis with packing (about 1,840 lines of
+  Jac);
+\item the stage emitter;
+\item small runtime helpers that every generated program includes.
+\end{itemize}
+Appendix~B lists the files and tests.
+
+\paragraph{Lowering a stage}
+Each member's \emph{entire} sequential code is moved into a walker method \texttt{\_stg\_<id>},
+including the post-processing of model output and the retries. A parallel step therefore runs
+exactly the code it would run alone. The ability of the stage's first step launches the methods and
+joins them (Listing~\ref{lst:stage}); later members are marked done, and the walker skips them.
+When a member raises an exception, the other members still run to completion, and the first
+exception is re-raised after the join. A sequential run would instead stop at the failing step.
+Every evaluated run succeeded, so this difference never arose.
+
+\begin{lstlisting}[caption={Generated code at the head of a guarded two-step stage (simplified).
+\texttt{a\_path} and \texttt{b\_path} are the carries the two tools receive as their path
+arguments.},label={lst:stage},float=t]
+if _ilp_distinct([["fs", a_path, b_path]]) {   # runtime alias guard
+    _futs = [];
+    for _k in _ilp_order([0, 1]) {       # random order only when testing
+        if _k == 0 { _futs.append(flow self._stg_write_a()); }
+        elif _k == 1 { _futs.append(flow self._stg_write_b()); }
+    }
+    for _f in _futs { wait _f; }         # join; first error re-raised
+} else {                                 # aliased: authored order
+    self._stg_write_a();
+    self._stg_write_b();
+}
+\end{lstlisting}
+
+\paragraph{Two bugs we hit}
+\begin{itemize}
+\item \emph{Late binding in \texttt{flow}.} Jac binds the variables of a \texttt{flow} expression
+  when the pool thread starts, so \texttt{[flow f() for f in fns]} sometimes ran one step twice and
+  another not at all. Each member is now launched through a fixed method chosen by index.
+\item \emph{Shuffled fallback.} Our test switch randomizes the launch order, and it also shuffled
+  the guard's sequential fallback. That fallback runs only when targets alias, so authored order is
+  the only correct order there, and it is no longer shuffled.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{Setup}
+
+\paragraph{Configurations} The same AG-IR is lowered four ways:
+\begin{itemize}
+\item \cfg{upstream}: unmodified \sigil{} v0.7.16 (commit \texttt{c62f8b4}), the version before our
+  first change, on the same Jac version.
+\item \cfg{seq}: our compiler with stage lowering turned off, a sanity check.
+\item \cfg{carries}: our stage lowering with effect edges and guards turned off, the ablation. It
+  keeps our WAR/WAW carry edges, so it is stricter than \sigil{}'s advice, but on this workload its
+  stages are identical to \sigil{}'s advisory stages.
+\item \cfg{effects}: our full lowering.
+\end{itemize}
+
+\paragraph{Workload} Appendix~C lists every IR and task. A \emph{task} is one input given to a
+skill. There are 11 synthetic skills, S01--S11, each written to test one pattern: model fan-out,
+disjoint writes, a shared JSON log, task-chosen output paths, an unmodelled library, a strict chain,
+and so on. For each skill we wrote an oracle in advance, listing the step pairs that truly conflict
+and those that are independent. Tasks whose oracle lists a true conflict are \emph{hazard tasks}.
+
+Before any IR existed, each oracle named steps by their number in the skill's text. After authoring,
+we mapped them to IR steps, and added the pairs implied by the same shared file. We also use:
+\begin{itemize}
+\item H00, an IR of the real 9\,KB hipaa-compliance skill from the \sigil{} paper, and H00r,
+  \sigil{}'s own IR of the same skill;
+\item two IRs shipped with \sigil{} (R\_grep, R\_wp);
+\item two labelled variants of S05: M1, with every tool falsely declared \texttt{pure}, and S05s,
+  with a 50\,ms sleep inside each update to widen the race window.
+\end{itemize}
+A fresh Claude Code agent wrote each of the 12 IRs S01--S11 and H00 from the same inputs as
+\sigil{}'s own front end. The agents were told nothing about our analysis or the hazards, and no IR
+was edited by hand. Counting M1, there are 13 agent-authored IRs.
+
+\paragraph{Record and replay} One live \cfg{upstream} run per task was recorded with Claude Sonnet,
+saving every model answer and its latency. All four configurations then replay the same answers
+with the same latencies, so a different output means a race, and a different time comes from
+scheduling. Parallel configurations launch each stage's steps in a random order. A run is
+\emph{correct} when its report and every file it wrote are byte-equal to the first \cfg{upstream}
+replay. Overall there are 33 tasks and 1,240 runs (310 per configuration). Each task gets 5--20
+runs, with the most on the hazard tasks. No replayed prompt lacked a recorded answer, and model-call counts were
+equal across configurations.
+
+\subsection{Static analysis}
+
+All 72 programs lowered from the 18 IRs (Appendix~C) in four configurations pass Jac's checker.
+Table~\ref{tab:static} scores which step pairs share a stage against the oracle:
+\begin{itemize}
+\item \cfg{carries}, and so \sigil{}'s advice, puts 21 of the 26 truly conflicting pairs in one
+  stage (S05: 10, M1: 10, S07: 1). \sigil{} does attach a manual ``verify write isolation'' caution
+  to these stages, but it attaches the same caution to a hipaa stage whose two writes go to
+  different files.
+\item \cfg{effects} puts none of them together and keeps 22 of the 25 independent pairs
+  \cfg{carries} runs in parallel. The 3 it loses are S03's exports: each writer creates the
+  \texttt{export} directory, which counts as writing it.
+\end{itemize}
+Stripping every declared effect leaves the stages of all 13 authored IRs unchanged. In M1, the code
+overrides the false \texttt{pure} declarations. Across those 13 IRs there are 12 stages of 2--3
+steps, covering 29 of 103 steps. Analysis takes 0.5--3.4\,ms per IR.
+
+We also ran each of the 83 Python tool bodies in a sandbox, recording file, process, network and
+environment events with Python's audit hooks~\cite{pep578}. \textbf{No tool showed an effect the
+inference missed.} Seven are inferred unknown: six copies of the built-in \texttt{write\_file},
+whose body uses dynamic features (the lowering uses its table entry instead), and the PyYAML tool.
+
+\begin{table}[t]
+\caption{Step pairs placed in one stage, scored against the oracle. \sigil{}'s advisory stages equal
+\cfg{carries} here.}
+\label{tab:static}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & advice & \cfg{carries} & \cfg{effects} \\
+\midrule
+Conflicting pairs in one stage (of 26) & 21 & 21 & \textbf{0} \\
+Independent pairs in one stage (of 30) & 25 & 25 & 22 \\
+\texttt{require\_before} with both ends in one stage (of 17) & 3 & 3 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Correctness and speed}
+
+\paragraph{Correctness (Table~\ref{tab:correct})} \cfg{upstream}, \cfg{seq} and \cfg{effects}
+are correct in all 310 of their runs; \cfg{carries} fails 81 times:
+\begin{itemize}
+\item 28 of 60 runs of S05 and S07, the skills that conflict as written;
+\item 13 of 40 runs of M1, which for \cfg{carries} is just S05 again, because \cfg{carries} ignores
+  declarations;
+\item 40 of 40 runs under stress (S05s).
+\end{itemize}
+The failures are lost updates to S05's log, crashes when one step reads the log while another is
+rewriting it, and, in S07, a lost separator line or sections in the wrong order. In 20 runs (S09,
+H00r) the guard checked paths at run time and correctly chose parallel.
+
+\begin{table}[t]
+\caption{Correct runs per task where any configuration failed. \cfg{upstream} and \cfg{seq} were
+always correct.}
+\label{tab:correct}
+\footnotesize
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Task & \cfg{carries} & \cfg{effects} & \cfg{carries} failures \\
+\midrule
+S05 \#0 / \#1 & 12/20, 13/20 & 20/20 & 10 lost updates, 5 crashes \\
+M1 \#0 / \#1 & 10/20, 17/20 & 20/20 & 8 lost updates, 5 crashes \\
+S07 \#1 / \#2 & 3/10, 4/10 & 10/10 & 12 lost separators, 2 reorders \\
+S05s \#0 / \#1 & 0/20, 0/20 & 20/20 & 32 lost updates, 8 crashes \\
+\midrule
+All 33 tasks & 229/310 & \textbf{310/310} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Speed (Table~\ref{tab:speed})} The \emph{stage bound} is the sum of step times divided
+by the longest path through our stages. It is the best speedup our stages allow, not the best the
+dependence graph allows.
+\begin{itemize}
+\item \cfg{effects} turns parallel model calls into wall-clock savings: 2.79$\times$ for three
+  review passes (S01) and 1.84--1.91$\times$ for three extractions (S02).
+\item The hipaa skill gains 5--9\% (H00, H00r), because one long drafting call dominates it.
+\item On all 14 tasks with a model call in a stage (Appendix~C), \cfg{effects} is within
+  0.02$\times$ of the stage bound, so the stage machinery adds no visible cost. Their geometric
+  mean is 1.44$\times$. Over all 33 tasks it is 1.16$\times$, because tasks whose stages hold only
+  millisecond code steps run at 0.95--1.06$\times$, which is noise.
+\item \cfg{carries} reaches the same 1.44$\times$ on these tasks, so effects cost no speed where
+  parallelism is safe.
+\end{itemize}
+
+\begin{table}[t]
+\caption{Median replay time (s), \cfg{upstream} vs \cfg{effects}; all runs correct. All rows are
+model-stage tasks.}
+\label{tab:speed}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Task & \cfg{upstream} & \cfg{effects} & Speedup (stage bound) \\
+\midrule
+S01 \#0 / \#1 & 17.34 / 17.24 & 6.21 / 8.51 & \textbf{2.79} / 2.03$\times$ (2.80 / 2.03) \\
+S02 \#0 / \#1 & 8.39 / 8.05 & 4.38 / 4.38 & 1.91 / 1.84$\times$ (1.92 / 1.85) \\
+S07 \#0--\#2 & 4.00--4.40 & 2.45--2.52 & 1.59--1.79$\times$ (1.60--1.81) \\
+R\_grep & 4.93 & 3.85 & 1.28$\times$ (1.29) \\
+H00r \#0 / \#1 & 17.09 / 30.33 & 15.73 / 28.95 & 1.09 / 1.05$\times$ (same) \\
+H00 \#0 / \#1 & 53.84 / 60.37 & 50.98 / 57.76 & 1.06 / 1.05$\times$ (same) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Probes, live runs, regressions} Thirteen one-mechanism probes
+(Appendix~A) confirm these results. \cfg{carries} is wrong in all 35 runs of the 7 probes where two
+steps share a file, and \cfg{effects} is correct in all 65 of its runs, keeping 1.96$\times$ for
+two parallel 1\,s steps and 2.91$\times$ for three. Live, with the model answering every call (2
+runs per configuration):
+\begin{itemize}
+\item S01 kept 2.62$\times$ and 2.21$\times$.
+\item H00 measured 0.92$\times$ and 1.01$\times$. Its 3\,s replay saving is smaller than the
+  run-to-run variation of its long call.
+\end{itemize}
+All test suites pass on the final tree (Appendix~B).
+
+\subsection{Limitations}
+\label{sec:limits}
+
+\begin{itemize}
+\item \emph{Packing.} Packing is contiguous, so in S06 two independent model calls are never
+  grouped.
+\item \emph{Precision.} Creating a directory counts as writing it (S03), and a path built at run
+  time is $*$ (S07); both serialize safe work.
+\item \emph{Constraints.} \texttt{require\_before} constraints are not edges. They held only because
+  data or effects already ordered those steps.
+\item \emph{Not delivered.} The data-parallel map from the proposal is not lowered.
+\item \emph{The workload.} It is small and agent-authored, and four of its pre-registered hazards
+  never appeared in the IRs (S06, S08, S09, S10).
+\item \emph{Replay.} Replay reproduces recorded latency, not live variation.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Conclusion}
+
+Unmodified \sigil{} could see which steps of a compiled skill share no data but could not act on
+it, because sharing no data does not mean leaving each other's files alone. We infer effects from
+Python, shell and built-in tools, check declared effects against the code, and treat unreadable,
+undeclared code as top. With carry RAW/WAR/WAW edges and a runtime alias guard, stages lower safely
+to \texttt{flow}/\texttt{wait}.
+
+In 1,240 replayed runs, our lowering was never wrong, while the same stages without effects were
+wrong in 81 of 310 runs, 28 of 60 of them on skills that conflict as written. Speed was unchanged
+where parallelism is safe: up to 2.79$\times$ on a synthetic skill and 1.44$\times$ on average over
+model-stage tasks, but only 5--9\% on the real hipaa skill. The natural next steps are scheduling
+over the whole dependence graph, turning \texttt{require\_before} into edges, and a larger corpus of
+real skills.
+
+%% ---------------------------------------------------------------------------
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+%% ---------------------------------------------------------------------------
+\appendix
+\section{Mechanism probes}
+\label{app:probes}
+
+Each probe ran 5 times per configuration with a random launch order; each step sleeps 1\,s or
+rewrites a shared JSON ledger. Probes make no model calls, so ``correct'' here means byte-equal to
+the first \cfg{seq} run. \cfg{upstream} matched \cfg{seq} on every probe to within 0.01\,s. Probe
+numbers follow the benchmark's history; p9, p12 and p14 are not part of it.
+
+\begin{table}[h]
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Probe & What it tests & \cfg{carries} & \cfg{effects} \\
+\midrule
+p1 & tool falsely declared \texttt{pure} & 0/5 & 5/5, serialized \\
+p2 & declared shared write & 0/5 & 5/5, serialized \\
+p3 & undeclared COMPUTE write & 0/5 & 5/5, serialized \\
+p4 & undeclared ACT write & 0/5 & 5/5, serialized \\
+p5 & two carries holding one path & 0/5 & 5/5, guard: authored order \\
+p6 & code inferred \texttt{pure} & 5/5 & 5/5, 1.96$\times$ \\
+p7 & two model calls & 5/5 & 5/5, 1.96$\times$ \\
+p8 & undeclared read-modify-write & 0/5 & 5/5, serialized \\
+p10 & distinct paths & 5/5 & 5/5, guard: 1.96$\times$ \\
+p11 & carry WAR & 5/5 & 5/5, serialized \\
+p13 & three model calls & 5/5 & 5/5, 2.91$\times$ \\
+p15 & shell, different files & 5/5 & 5/5, guard: 1.96$\times$ \\
+p16 & shell, same file & 0/5 & 5/5, serialized \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Implementation and tests}
+
+The changes are in \sigil{}'s \path{src/compiler/mechanical/}:
+\begin{itemize}
+\item \path{effects.jac} (600 lines): Python inference;
+\item \path{shell_effects.jac} (450 lines): shell inference;
+\item \path{concurrency.jac} (789 lines): dependences, guards and packing;
+\item the stage emitter in \path{compiler.jac};
+\item the runtime helpers \texttt{\_ilp\_distinct} (the guard) and \texttt{\_ilp\_order} (launch
+  order).
+\end{itemize}
+Against v0.7.16 they add 2,876 lines and remove 34, across 13 files.
+
+The two compile-time switches are \texttt{SIGIL\_ILP=0} (\cfg{seq}) and \texttt{SIGIL\_EFFECTS=0}
+(\cfg{carries}). \texttt{SIGIL\_ILP\_SHUFFLE=1} randomizes launch order.
+
+New or extended unit tests, counted per file: 14 for effects, 9 for shell effects, 30 for
+concurrency (8 before), 65 for the compiler (60 before), and 60 for lowering regressions (58
+before). A \texttt{jac test} run also counts the tests of every module a file imports, so the
+suite totals are larger:
+\begin{itemize}
+\item core suite (the runtime and compiler test files): 4,382 passed, plus one known worker crash that also occurs on the baseline;
+\item AI suites (the model front end's tests): 3,684 passed;
+\item lowering file: 221 passed;
+\item compiler file: 161 passed.
+\end{itemize}
+
+Front-end cost: each Claude Code agent used 60--79k tokens and 46--149\,s per IR. \sigil{}'s own
+front end used 2.29M tokens for the hipaa skill.
+
+\section{Workload}
+\label{app:workload}
+
+``Runs'' is runs per configuration per task. $\bullet$ marks the 14 model-stage tasks behind the
+1.44$\times$ mean. The 18th IR, R\_contact, is lowered but not replayed: a byLLM bug in Jac 0.37.25
+made it loop until it hit the call cap, so it could not be recorded.
+
+\begin{table}[h]
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrc@{}}
+\toprule
+IR & What it is or tests & Tasks & Runs & \\
+\midrule
+S01 & 3 independent model reviews, then a merge & 2 & 5 & $\bullet$ \\
+S02 & 3 model extractions from a changelog & 2 & 5 & $\bullet$ \\
+S03 & 3 writes to different files & 2 & 5 & \\
+S04 & read-only shell commands & 2 & 5 & \\
+S05 & 4 steps update one JSON log (hazard) & 2 & 20 & \\
+S06 & 2 sections appended to one file (hazard) & 2 & 10 & $\bullet$ \\
+S07 & output paths from the task: distinct, same (hazard) & 3 & 10 & $\bullet$ \\
+S08 & 3 shell redirections to one file (hazard) & 2 & 20 & \\
+S09 & unmodelled library (PyYAML) & 2 & 5 & \\
+S10 & order without data dependence (hazard) & 2 & 5 & \\
+S11 & strict chain (control) & 2 & 5 & \\
+H00 & real hipaa skill, IR by Claude Code & 2 & 5 & $\bullet$ \\
+H00r & same skill, IR by \sigil{}'s front end & 2 & 5 & $\bullet$ \\
+R\_grep & \sigil{} example IR & 1 & 5 & $\bullet$ \\
+R\_wp & \sigil{} example IR & 1 & 5 & \\
+M1 & S05, tools falsely declared \texttt{pure} & 2 & 20 & \\
+S05s & S05, 50\,ms sleep in each update & 2 & 20 & \\
+\midrule
+Total & 17 replayed IRs & 33 & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

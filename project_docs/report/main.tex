@@ -6,6 +6,8 @@
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{listings}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
 
 \settopmatter{printacmref=false}
 \renewcommand\footnotetextcopyrightpermission[1]{}
@@ -46,7 +48,8 @@ runs with random launch orders, our lowering was correct in all 310 of its runs.
 stages without effects, which is what acting on \sigil{}'s advice amounts to, was wrong in 81 of
 310. On tasks whose stages contain model calls, our lowering is 1.44$\times$ faster on average
 (geometric mean), and up to 2.79$\times$ on a synthetic skill. A real compliance skill gains only
-5--9\%, because one long model call dominates it.
+5--9\%, because one long model call dominates it. On this workload all of the speedup comes from
+model calls; reading tool code pays off when tools themselves are slow.
 \end{abstract}
 
 \keywords{agent skills, intermediate representation, effect inference, automatic parallelization}
@@ -185,8 +188,8 @@ An AST walk maps the calls it models to effects: \texttt{open}, \texttt{pathlib}
 \texttt{os}/\texttt{shutil} file operations, HTTP and socket calls, \texttt{os.environ}, and
 in-place mutation of a parameter. An \texttt{open} whose mode is not a constant counts as a write.
 A target is resolved when it is a literal, a parameter, or a local assigned once from one of
-those; otherwise it is $*$. The pass is \emph{sound by refusal}: it answers ``unknown'' when it
-sees any of the following:
+those; otherwise it is $*$. The pass is designed to be \emph{sound by refusal}: it answers ``unknown'' when
+it sees any of the following:
 \begin{itemize}
 \item dynamic code (\texttt{exec}, \texttt{eval}, \texttt{\_\_import\_\_}, \texttt{setattr});
 \item an import outside its lists of modelled and pure modules;
@@ -212,10 +215,27 @@ added and flagged ``declared$\neq$code'', and a false \texttt{pure} is dropped. 
 handled two ways:
 \begin{itemize}
 \item \emph{With no declaration}, it is top.
-\item \emph{With a declaration}, the declaration is kept and flagged \texttt{unverified}. This is
-  the one case where we must trust the author, as for a third-party library. In our workload it
-  arises once: S09's PyYAML tool, which its author declared \texttt{pure}.
+\item \emph{With a declaration}, the declaration is kept and flagged \texttt{unverified}, as for a
+  third-party library. In our workload this happens once: S09's PyYAML tool, which its author
+  declared \texttt{pure}.
 \end{itemize}
+
+\paragraph{What we trust, and known gaps}
+Three things are taken as given rather than checked: a declaration on code that cannot be read
+(above), a declaration on a model or DELEGATE step, which has no code of its own to check, and
+\sigil{}'s built-in tool table. The inference also has gaps, which a reviewer found by probing our
+code after the evaluation:
+\begin{itemize}
+\item a method called on a value that is not a parameter is assumed to have no outside effect,
+  even when that value is part of a parameter;
+\item a parameter reassigned in the body before it is used as a path keeps its original target;
+\item the shell table ignores options it does not know, such as \texttt{curl -D file}, which
+  writes a file;
+\item the guard compares real paths, so two names that differ only in case on a case-insensitive
+  file system, or two hard links, look distinct.
+\end{itemize}
+None of these cases occurs in our workload, and the tracer (\S\ref{sec:static}) found no missed
+effect in the 83 tool bodies. That is evidence for this workload, not a proof of soundness.
 
 \subsection{Dependences and the runtime alias guard}
 \label{sec:deps}
@@ -345,9 +365,17 @@ we mapped them to IR steps, and added the pairs implied by the same shared file.
 \item two labelled variants of S05: M1, with every tool falsely declared \texttt{pure}, and S05s,
   with a 50\,ms sleep inside each update to widen the race window.
 \end{itemize}
-A fresh Claude Code agent wrote each of the 12 IRs S01--S11 and H00 from the same inputs as
-\sigil{}'s own front end. The agents were told nothing about our analysis or the hazards, and no IR
-was edited by hand. Counting M1, there are 13 agent-authored IRs.
+A fresh Claude Code agent wrote each of the 12 IRs S01--S11 and H00, following \sigil{}'s own
+front-end instructions. This project had added one sentence to them, which invites the author to
+declare effects for the concurrency analysis, and the agents did so on all 60 of their tools. They
+were told nothing about the hazards, the oracles or the stages we expected, and none of the 12 was
+edited by hand. Removing every declaration leaves the stages unchanged (\S\ref{sec:static}).
+Counting M1, there are 13 agent-authored IRs.
+
+We wrote the 11 synthetic skills and their oracles with Claude Code's help, and no person reviewed
+the oracles before the runs. Mapping the oracles onto IR steps added 8 of the 26 conflicting pairs:
+S05's last step reads the shared log, so it conflicts with each of the four writers, in S05 and
+again in M1.
 
 \paragraph{Record and replay} One live \cfg{upstream} run per task was recorded with Claude Sonnet,
 saving every model answer and its latency. All four configurations then replay the same answers
@@ -359,6 +387,7 @@ runs, with the most on the hazard tasks. No replayed prompt lacked a recorded an
 equal across configurations.
 
 \subsection{Static analysis}
+\label{sec:static}
 
 All 72 programs lowered from the 18 IRs (Appendix~C) in four configurations pass Jac's checker.
 Table~\ref{tab:static} scores which step pairs share a stage against the oracle:
@@ -398,8 +427,9 @@ Independent pairs in one stage (of 30) & 25 & 25 & 22 \\
 
 \subsection{Correctness and speed}
 
-\paragraph{Correctness (Table~\ref{tab:correct})} \cfg{upstream}, \cfg{seq} and \cfg{effects}
-are correct in all 310 of their runs; \cfg{carries} fails 81 times:
+\paragraph{Correctness (Table~\ref{tab:correct})} \cfg{upstream} and \cfg{seq}, which run
+every step in order, and \cfg{effects} are correct in all 310 of their runs; \cfg{carries} fails 81
+times:
 \begin{itemize}
 \item 28 of 60 runs of S05 and S07, the skills that conflict as written;
 \item 13 of 40 runs of M1, which for \cfg{carries} is just S05 again, because \cfg{carries} ignores
@@ -409,6 +439,19 @@ are correct in all 310 of their runs; \cfg{carries} fails 81 times:
 The failures are lost updates to S05's log, crashes when one step reads the log while another is
 rewriting it, and, in S07, a lost separator line or sections in the wrong order. In 20 runs (S09,
 H00r) the guard checked paths at run time and correctly chose parallel.
+
+Not every \cfg{effects} run could have gone wrong. Of its 310 runs:
+\begin{itemize}
+\item 70 have no stage at all (S03, S08, S10, S11);
+\item 120 are the hazard tasks S05, M1 and S05s, where \cfg{effects} keeps the conflicting steps in
+  order, so their correctness follows from Table~\ref{tab:static};
+\item 65 run only model calls or read-only steps together (S01, S02, S04, S07, R\_grep);
+\item 55 run a step that writes a file beside another step (H00, H00r, S06, S09, R\_wp).
+\end{itemize}
+All 55 of the last group were correct. Still, we vary only the launch order, and code steps take
+milliseconds, so two of them may seldom overlap in time. Zero failures in 55 runs is modest
+evidence. The probes (Appendix~A) are the stronger test: their steps take 1\,s, and their
+1.96$\times$ speedups show that the steps did overlap.
 
 \begin{table}[t]
 \caption{Correct runs per task where any configuration failed. \cfg{upstream} and \cfg{seq} were
@@ -444,6 +487,43 @@ dependence graph allows.
   parallelism is safe.
 \end{itemize}
 
+\begin{figure}[t]
+\begin{tikzpicture}
+\begin{axis}[xbar, width=0.95\columnwidth, height=5.6cm, bar width=4pt,
+  xmin=0.9, xmax=3.0, xlabel={speedup of \cfg{effects} over \cfg{upstream}},
+  xlabel style={font=\footnotesize}, ytick=data, y dir=reverse,
+  yticklabels={S01 \#0,S01 \#1,S02 \#0,S02 \#1,S07 \#0,S07 \#1,S07 \#2,R\_grep,
+    H00r \#0,H00r \#1,H00 \#0,H00 \#1,S06 \#0,S06 \#1},
+  tick label style={font=\scriptsize}, enlarge y limits=0.05,
+  legend style={font=\scriptsize, at={(0.97,0.03)}, anchor=south east}]
+\addplot[fill=black!35, draw=black!60] coordinates {(2.79,0) (2.03,1) (1.91,2) (1.84,3)
+  (1.59,4) (1.79,5) (1.74,6) (1.28,7) (1.09,8) (1.05,9) (1.06,10) (1.05,11) (1.00,12) (1.00,13)};
+\addplot[only marks, mark=|, mark size=4pt, thick] coordinates {(2.80,0) (2.03,1) (1.92,2)
+  (1.85,3) (1.60,4) (1.81,5) (1.75,6) (1.29,7) (1.09,8) (1.05,9) (1.06,10) (1.05,11) (1.00,12)
+  (1.00,13)};
+\legend{measured, stage bound}
+\draw[densely dashed, black!50] (axis cs:1,-0.5) -- (axis cs:1,13.5);
+\end{axis}
+\end{tikzpicture}
+\caption{The 14 tasks with a model call in a stage. Bars are median replay speedups; ticks are the
+stage bound. S06's stage pairs a model call with a fast file write, so it gains nothing.}
+\label{fig:speed}
+\Description{Horizontal bar chart of speedups from 1.00 to 2.79, each close to its stage bound.}
+\end{figure}
+
+\paragraph{Where the speedup comes from} Every speedup in Figure~\ref{fig:speed} comes from a
+stage of model steps that use no tools: S01's three reviews, S02's three extractions, S07's summary
+and keyword calls, R\_grep's two calls, and hipaa's classification calls. Such steps are
+\texttt{pure} by rule (\S\ref{sec:effdomain}), with no code to read. A much simpler policy, ``run
+tool-free model steps in parallel and everything else in order'', would therefore match
+\cfg{effects} on this workload, in both speed and correctness. Reading tool code matters when tool
+steps are slow. Here they take milliseconds, so stages of code gain nothing (0.95--1.06$\times$).
+In the probes, where each step takes 1\,s, \cfg{effects} runs two code steps in parallel at
+1.96$\times$ when their code is inferred pure (p6), when the guard finds their paths distinct
+(p10), and when two shell commands write different files (p15). The simpler policy would run all
+three in order. Skills whose tools call networks or run builds would show this; our workload has
+none.
+
 \begin{table}[t]
 \caption{Median replay time (s), \cfg{upstream} vs \cfg{effects}; all runs correct. All rows are
 model-stage tasks.}
@@ -476,6 +556,32 @@ runs per configuration):
 \end{itemize}
 All test suites pass on the final tree (Appendix~B).
 
+\subsection{One skill in detail: S07}
+\label{sec:s07}
+
+S07 digests an article. It finds the article and two output paths in the task, reads the article,
+asks the model for a summary and for keywords, and appends each to its file. Its three tasks name
+two different files, one file twice (\texttt{digest.md}), and one file under two spellings
+(\texttt{out/digest.md} and \texttt{./out/digest.md}).
+
+The two append steps share no carry, so \cfg{carries}, like \sigil{}'s advice, puts them in one
+stage. Their IR author declared \path{fs:write(summary_file)} and
+\path{fs:write(keywords_file)}. These are different parameters, which alone would make a guard
+pair. But each body also creates the file's parent directory, at a path computed from its argument
+with \texttt{os.path.dirname}. The inference reads that as \texttt{fs:write($*$)} and adds it to the
+declaration with a ``declared$\neq$code'' flag. An unknown target forces a static edge
+(Table~\ref{tab:guard}, row 1). So \cfg{effects} has three stages: the article read with the two
+path lookups, then the two model calls, then each append on its own.
+
+Under \cfg{carries}, the first task was correct in all 10 runs, because its files differ. The other
+two were correct in only 3 and 4 of 10 runs: both steps appended to one file at once, so the line
+between sections was lost or the sections came out in the wrong order. Under \cfg{effects} all 30
+runs were correct, and the speedup was the same (1.59--1.79$\times$). It comes from the two model
+calls, which still run together; ordering the millisecond appends costs nothing. Without the
+directory creation, the appends would form a guard pair: the first task would run them in
+parallel, and the real-path check would send the other two, including the two spellings, to
+authored order.
+
 \subsection{Limitations}
 \label{sec:limits}
 
@@ -490,6 +596,8 @@ All test suites pass on the final tree (Appendix~B).
 \item \emph{The workload.} It is small and agent-authored, and four of its pre-registered hazards
   never appeared in the IRs (S06, S08, S09, S10).
 \item \emph{Replay.} Replay reproduces recorded latency, not live variation.
+\item \emph{Trust.} Some declarations and the built-in table are trusted, and the inference has
+  known gaps (\S\ref{sec:effdomain}).
 \end{itemize}
 
 %% ---------------------------------------------------------------------------
@@ -501,12 +609,14 @@ Python, shell and built-in tools, check declared effects against the code, and t
 undeclared code as top. With carry RAW/WAR/WAW edges and a runtime alias guard, stages lower safely
 to \texttt{flow}/\texttt{wait}.
 
-In 1,240 replayed runs, our lowering was never wrong, while the same stages without effects were
-wrong in 81 of 310 runs, 28 of 60 of them on skills that conflict as written. Speed was unchanged
+In 1,240 replayed runs, our lowering was never wrong, including all 55 runs in which a writing step
+ran beside another step, while the same stages without effects were wrong in 81 of 310 runs, 28 of
+60 of them on skills that conflict as written. Speed was unchanged
 where parallelism is safe: up to 2.79$\times$ on a synthetic skill and 1.44$\times$ on average over
-model-stage tasks, but only 5--9\% on the real hipaa skill. The natural next steps are scheduling
-over the whole dependence graph, turning \texttt{require\_before} into edges, and a larger corpus of
-real skills.
+model-stage tasks, but only 5--9\% on the real hipaa skill. All of that speedup came from model calls;
+the probes show that reading tool code adds speed once tools take real time. The natural next steps
+are scheduling over the whole dependence graph, turning \texttt{require\_before} into edges, and a
+larger corpus of real skills, including skills with slow tools.
 
 %% ---------------------------------------------------------------------------
 \bibliographystyle{ACM-Reference-Format}
@@ -518,8 +628,9 @@ real skills.
 \label{app:probes}
 
 Each probe ran 5 times per configuration with a random launch order; each step sleeps 1\,s or
-rewrites a shared JSON ledger. Probes make no model calls, so ``correct'' here means byte-equal to
-the first \cfg{seq} run. \cfg{upstream} matched \cfg{seq} on every probe to within 0.01\,s. Probe
+rewrites a shared JSON ledger. Probes call no real model: in p7 and p13, a
+stand-in model waits 1\,s and returns a fixed answer. ``Correct'' here means byte-equal to the first
+\cfg{seq} run. \cfg{upstream} matched \cfg{seq} on every probe to within 0.01\,s. Probe
 numbers follow the benchmark's history; p9, p12 and p14 are not part of it.
 
 \begin{table}[h]

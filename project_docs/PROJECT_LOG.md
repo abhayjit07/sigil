@@ -1812,6 +1812,99 @@ None of these is exercised by the evaluated workload.
 
 **Implementation.** Committed `project_docs/report/` (`main.tex`, `references.bib`, `main.pdf`, `review/`) and this log; pushed `feature/effect-extension`.
 
+### 2026-12-10: Report, ARS revision round 3: body expanded to 5 pages with six additions (Vinay, with Claude Code)
+
+**Progress.** Round 2 is archived as `report/review/main_round2.tex` and `main_round2.pdf`. These additions were made to `report/main.tex` (ARS `academic-paper` revision mode; the triage was Vinay's: items 1, 2, 3, 4, 6 and 7):
+1. **Where the speedup comes from** (§5.3, plus a sentence in the abstract and the conclusion). Every speedup comes from stages of model steps with no tools: S01, S02, S07, R_grep and the hipaa classification calls. These steps are `pure` by rule. So the simpler policy "run tool-free model steps in parallel, everything else in order" would match effects here. Reading tool code matters only when tools are slow: probes p6, p10 and p15 reach 1.96×.
+2. **What we trust, and known gaps** (§3.1, plus a Limitations bullet). Three things are trusted: declarations on unreadable code, declarations on model and DELEGATE steps, and the built-in table. The paragraph discloses R2's gaps: methods on non-parameter values, reassigned parameters, unknown shell options, and case-insensitive or hard-link paths. It also says the tracer found no miss, "evidence, not a proof". "Sound by refusal" now reads "designed to be". The "one case where we must trust the author" wording is removed.
+3. **How strong "never wrong" is** (§5.3; the Conclusion now says "including all 55 runs…"). The 310 effects runs split as follows:
+   - 70 with no stage: S03, S08, S10, S11;
+   - 120 hazard runs kept in order: S05, M1, S05s;
+   - 65 with only model or read-only stages: S01, S02, S04, S07, R_grep;
+   - 55 with a writer beside another step: H00, H00r, S06, S09, R_wp.
+
+   It also says that launch order is the only thing varied, so the probes are the stronger test. upstream and seq are marked "run every step in order".
+4. **How the workload was made** (§5.1):
+   - the authoring instructions allow effect declarations, and the agents often used them, but stripping them leaves the stages unchanged;
+   - we wrote the skills and oracles with Claude Code, and no person reviewed them before the runs;
+   - 8 of the 26 conflicting pairs were added when the oracles were mapped to IR steps: S05's `report_keys` against each of 4 writers, in S05 and in M1.
+6. **Figure 2.** A pgfplots bar chart of the effects speedup, with stage-bound ticks, for the 14 model-stage tasks (S06 included at 1.00×).
+7. **§5.4 "One skill in detail: S07".** Its three tasks name distinct files, the same file, and one file under two spellings (`out/digest.md`, `./out/digest.md`).
+   - The declared effects are `fs:write(summary_file)` and `fs:write(keywords_file)`. The code's `os.makedirs(os.path.dirname(...))` is inferred as `fs:write(*)` (declared≠code), which gives a static edge, so effects has 3 stages.
+   - carries: 10/10, 3/10 and 4/10 correct.
+   - effects: 30/30 correct, at the same 1.59–1.79×.
+   - Without the directory creation, the two writes would have formed a guard pair.
+
+**Analysis** (every new number re-derived on 2026-12-10):
+- The run split comes from `results/census.jsonl` (effects-mode `conc.stages` with more than one member, classified by node type and write effects) joined with the effects run counts in `runs/replay.jsonl`: 70 + 120 + 65 + 55 = 310.
+- Figure 2's values are `speedup` and `ideal` per task in `results/summary.json` `replay`. The 14 tasks match `make_tables.py`'s model-stage selection.
+- The S07 facts come from `irs/S07.agir`, `skills/S07_path_alias/tasks.json`, the census effects of `write_summary_section` and `write_keywords_section`, and `results/replay.md` lines 95–104.
+- The 8 added pairs are in the `results/static.md` oracle-mapping notes.
+
+**Verification.**
+- `tectonic main.tex`: 6 pages in all. The body (Introduction to Conclusion) ends on page 5, at about 70% of the right column; references and Appendices A–C follow.
+- One overfull line in §5.4 was fixed with `\path{}`; none remain.
+- Packages added: `pgfplots` (compat 1.17).
+
+**Next steps.**
+- The clarity reviewer (Card #5, a fresh subagent that reads only the Sigil paper and the PDF; focus on simplicity) is running. Its report goes to `report/review/stage3prime_R4_clarity.md`.
+
+### 2026-12-10: Report, ARS Stage 3′: clarity re-review (minor revision); two false statements corrected (Vinay, with Claude Code)
+
+**Progress.** A fresh clarity reviewer (Card #5) read the Sigil paper and the round-3 PDF, with simplicity as the focus. Report: `report/review/stage3prime_R4_clarity.md`. Usage: 124,966 tokens, 21 tool calls, 371 s.
+- **Recommendation: Minor revision** (clarity only), confidence 4/5; 18 findings (C1–C18) plus small points.
+- Round-1 items: 10 of W1–W12 resolved, 2 partly (W3 workload, W10 setup definitions), 0 unresolved.
+- The six additions: keep "where the speedup comes from", the 310-run split, Figure 2 and the S07 example; shorten and move "known gaps" to §5.5; shorten and reorder the workload paragraph.
+- Top changes asked for:
+  1. rename the configurations (C1);
+  2. say in §1 what effect inference adds and does not add (C2);
+  3. fix the numbers that trip a reader: 1,240 vs 310, 28 of 60, 14 vs 12 tasks (C3, C9, C11, C13);
+  4. remove apparent contradictions (C4, C5, C18);
+  5. tidy §3.1 and §5.1 (C6–C8).
+
+**Analysis: findings checked against the sources.** Two were real errors in the report, not just wording:
+- **C18.** The round-3 text said "\sigil{}'s authoring instructions do let an author declare effects". Unmodified Sigil's do not: `git show c62f8b4:src/compiler/ai/author_direct.jac` has 0 matches for "effects", and the sentence came in with this project's `10e275a`. That sentence also says "so concurrency analysis knows which side-effects are disjoint", so "the agents were told nothing about our analysis" (in the report since round 1) was too strong. **This also corrects the "How the workload was made" item in the round 3 entry above.** New count from `census.jsonl`: the 12 authored IRs declare effects on 60 of 60 tools.
+- **C4.** Appendix A said "Probes make no model calls", but p7 and p13 use a mock model (`SlowMock` in `experiments/effects/bench.py`) that sleeps 1 s.
+- **C5 is also right, not yet fixed.** S09's oracle has `true_conflicts: []` ("hazard: none; measures conservatism"), so §5.5 should not call it a hazard. It is a planned test that did not arise.
+
+**Implementation.** `report/main.tex`: the §5.1 authoring paragraph and the Appendix A introduction are corrected. Rebuilt with `tectonic main.tex`; the body still ends on page 5.
+
+**Open questions**
+- [x] Vinay to choose at the Stage 3′ checkpoint: apply all the clarity findings, only the top 5, or stop. This includes whether to rename the configurations. **Answered:** "c", apply none; keep the report as it is.
+- [ ] Vinay to confirm that no one on the team reviewed the oracles before the runs (§5.1 says "no person reviewed the oracles").
+
+### 2026-12-10: Report, Stage 3′ decision: keep the report as it is (Vinay, with Claude Code)
+
+**Decisions (Vinay).** "c": none of the remaining clarity findings (C1–C3, C5–C17 and the small points) is applied, so the configuration names stay. The two factual corrections made before the question (C4, C18) stay in.
+
+**Known and left in.** §5.5 lists S09 among four "pre-registered hazards" that never appeared, but S09's oracle has no hazard (`true_conflicts: []`); it was a precision test that did not arise.
+
+**Next steps.** The ARS Stage 4.5 final integrity check has not been run on round 3. Round 3 is not committed.
+
+### 2026-12-10: Presentation deck and speaker script (Vinay, with Claude Code)
+
+**Decisions (Vinay).** A 10 to 12 minute recorded presentation plus demo, with all four members speaking, as a PowerPoint file. The demo replays recorded answers and adds one live clip. The fonts, colours and general look follow the CSE 595 "Team 5" deck Vinay supplied; its structure and content were not used.
+
+**Implementation.** New folder `project_docs/presentation/`:
+- `sigil_effects.pptx` (12 slides plus references, presenter notes on every slide) and `sigil_effects.pdf`;
+- `script.md`: the same notes per speaker, the demo video storyboard with narration (5 scenes, 3:40), and answers to likely questions;
+- `fonts/`: Space Grotesk, Inter and JetBrains Mono (SIL OFL). They are also embedded in the .pptx;
+- `source/`: `build.js` (pptxgenjs), `notes.js`, `mkscript.js`. The build needs `SKILL`, `FONTS` (`.fntdata` files) and `NODE_PATH` set, so edit the .pptx directly for small changes.
+
+**Plan.** Target 11:35. Proposed speakers, not yet confirmed: Adithyan (problem, 2:00), Abhayjit (method, 2:50), Vinay (demo, 3:55 with its slide), Shankhanil (results, 2:50). The notes hold 1,060 words.
+
+**Analysis.** The headline numbers were recomputed from `experiments/final_eval/runs/replay.jsonl` (1,240 rows, 310 per version): correct runs upstream 310, seq 310, carries 229, effects 310. The 81 failures are S05 15, S07 13, M1 13 and S05s 40. Geometric mean speedup is 1.436 over the 14 model-stage tasks and 1.164 over all 33. The step times on slide 2 are from the S01 task 0 upstream trace: 5.53, 6.16 and 5.61 s.
+- The slides say "Sigil today", "Ours, parallel off", "Data only" and "Ours" for the report's upstream, seq, carries and effects. Slide 9 gives the mapping.
+
+**Verification.** The pptx validator passes. All 13 slides were rendered with PowerPoint 16.115.3 and checked by eye, and the embedded fonts load there. PowerPoint on Windows was not tested.
+
+**Next steps.**
+- Build the demo commands (`experiments/demo/`: analyze, race, speed, guard, live). They do not exist yet, so the demo narration is a draft until they are run.
+- Record the narration and the demo, then assemble the video.
+
+**Open questions**
+- [ ] Who speaks which part?
+
 ## Files touched so far
 
 | Area | Files |
@@ -1832,3 +1925,4 @@ None of these is exercised by the evaluated workload.
 | Evaluation run (2026-11-30) | `experiments/effects/census.jac`, `census_report.py`, `trace_effects.py`, `replay_runner.jac`, `replay_eval.py`, `call_summary.py`, `census.md`, `census_raw.jsonl`, `trace.md`, `trace.json`, `replay_results.md`, `replay_results.json`, `eval_runs/` |
 | Final evaluation (2026-12-10) | `experiments/final_eval/` (skills, oracles, tasks, `author_prompt.md`, `authoring/`, `irs/`, `irs_stripped/`, `lowered/`, `runs/`, `results/`, `validate_ir.jac`, `run_eval.py`, `make_tables.py`, `tools/census.jac`, `census_upstream.jac`, `bench_final.py`, `claude-count.sh`, `record_author.py`, `summarize_calls.py`, `finish_pipeline.sh`), `project_docs/FINAL_EVALUATION.md`, `project_docs/report/main.tex`, `main.pdf`, `.gitignore` |
 | Final-evaluation fixes (2026-12-10) | `src/compiler/mechanical/compiler.jac` (guard fallback not shuffled), `compiler.test.jac`, `assets/osp_runtime.py.txt`, `experiments/effects/trace_effects.py` (pseudo-files, JSON retry), `experiments/effects/replay_runner.jac` (name-resolving unpickler), `experiments/effects/spawn_probe_results.json` (re-run) |
+| Presentation (2026-12-10) | `project_docs/presentation/` (`sigil_effects.pptx`, `sigil_effects.pdf`, `script.md`, `fonts/`, `source/`) |
