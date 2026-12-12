@@ -2252,6 +2252,26 @@ Across the four race runs logged today, data only was right 7, 5, 5 and 8 times 
 - **Speed** is unchanged (17.4 s against 6.3 s, 2.78x).
 - **Length:** 517 spoken words, about 3:26 at 150 words a minute.
 
+### 2026-12-12: Code-only submission branch `submission`, one commit on upstream (`8175c2e`, Vinay, with Claude Code)
+
+**What changed.** A new local branch `submission` holds a single commit, `8175c2e`, whose parent is upstream `c62f8b4` (v0.7.16), the same baseline the report cites (references.bib `sigilrepo`, §5.1). That commit is the code from `feature/effect-extension` at `c5d34b2`, squashed:
+- **Kept:** all 16 changed `src/` files (`src/compiler/mechanical/` effects, shell effects, concurrency, compiler, runtime, toolib and their tests; `src/compiler/ai/` assemble, author_direct, flows; `src/contracts/` agir-standard, agir-primitives; `src/lowering_fix_tests.jac`) plus the `.DS_Store` lines in `.gitignore`. Diff against `c62f8b4`: 17 files, +2887/-35.
+- **Removed:** `experiments/` (effects, final_eval, demo), `project_docs/` (this log, the report, the presentation, the evaluation plans, the proposal PDF), `.claude/skills/run-sigil/`, `AGENTS.md`, `CLAUDE.md`, `jac.lock` (upstream never tracked it).
+- **How:** a temporary git index (`read-tree HEAD`, `rm --cached`, `write-tree`, `commit-tree -p c62f8b4`). The working tree and `feature/effect-extension` were not touched. Nothing was pushed.
+
+**Verified.** The branch was checked out into a scratch worktree, with the repo's `.jac/venv` linked in. Results:
+- `jac test src/compiler/mechanical/compiler.test.jac`: 161 passed.
+- `jac test src/lowering_fix_tests.jac`: 221 passed.
+- `concurrency.test.jac`: 70 passed.
+- `effects.test.jac`: 23 passed.
+- `shell_effects.test.jac`: 9 passed.
+
+The compiler and lowering counts match Appendix B of the report.
+
+**Still open.**
+- Some code comments still point at removed material: `osp_runtime.py.txt` (about l.1264) says "effects benchmark (experiments/)", and `effects.jac`, `shell_effects.jac` and `concurrency.jac` say "proposal step 1". They were left unchanged.
+- The commit has a single author, the git user. It carries no co-author trailers for the other team members.
+
 ## Files touched so far
 
 | Area | Files |
@@ -2276,3 +2296,4 @@ Across the four race runs logged today, data only was right 7, 5, 5 and 8 times 
 | Demo video (2026-12-10) | `experiments/demo/` (`demo.py`, `demo_runner.jac`, `two_names.agir`, `record.py`, `render.py`), `project_docs/presentation/demo/`, `project_docs/presentation/script.md`, `sigil_effects.pptx` (notes only), `source/mkscript.js`, `source/notes.js` |
 | Demo recording guide (2026-12-11) | `project_docs/presentation/DEMO_RECORDING.md`, `DEMO_SPEAKER_NOTES.md` |
 | Demo without screen clears (2026-12-11) | `experiments/demo/demo.py` (`race`, `draw`, `speed`) |
+| Submission branch (2026-12-12) | new branch `submission` (`8175c2e`); `project_docs/PROJECT_LOG.md` |
