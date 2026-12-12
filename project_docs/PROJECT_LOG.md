@@ -2011,6 +2011,247 @@ These are the first takes made with the finished demo program; none was picked o
 
 **Next steps.** Re-export `sigil_effects.pdf` from PowerPoint when convenient.
 
+### 2026-12-11: Guide for screen-recording the demo ourselves; dry run of the demo scenes (Vinay, with Claude Code)
+
+**Decisions (Vinay).** The group screen-records the demo itself, in place of the rendered `demo/demo.mp4` that `20aa163` deleted (along with `demo.srt`, `demo_slides.*`, `takes/` and `source/`). The demo program in `experiments/demo/` is unchanged.
+
+**Implementation.** `project_docs/presentation/DEMO_RECORDING.md`: machine setup, a compile and rehearsal pass, one clip per scene with narration lines, and the editing steps. No code changed.
+
+**Analysis (dry run).** `DEMO_WORK` was set to a scratch directory, jac 0.37.25, Apple M4, default `SIGIL_ILP_SHUFFLE=1` from `demo.py`.
+
+| Scene | Result | Wall time |
+|---|---|---|
+| setup | all 6 versions `ok` | 15.8 s |
+| analyze | data only: 1 group of 5; ours: 5 groups; 3.16 ms | 22.0 s |
+| race (10 runs) | data only 7 of 10 (run 1 lost `rows`; runs 9 and 10 lost `columns, rows`); ours 10 of 10 | 44.6 s |
+| speed (replay) | Sigil today 17.6 s, ours 6.5 s, 2.72x, `review.md` identical | 26.9 s |
+| names | run 1 (`a.json`, `b.json`): parallel, about 1.2 s; run 2 (`a.json`, `./a.json`): serialized, about 2.1 s; both entries saved | 23.2 s |
+| live | not run (6 real Claude calls) | |
+
+**Findings.**
+1. With `python3` = pyenv 3.13.5, `import hashlib` in `demo.py` prints a `ValueError: unsupported hash type blake2s` traceback on stderr (that Python was built without blake2). It shows on screen in the analyze and names scenes. The scenes still finish. `/usr/bin/python3` (3.9.6) prints nothing and ran the race scene cleanly, so the guide uses it.
+2. Scenes 3 and 5 draw their bars at fixed screen rows (`draw(..., top=5)`), so the terminal must be cleared before each one.
+3. `script.md`'s demo table still refers to the deleted `demo/demo.mp4` and `demo/demo.srt`, and its times are for that video. Not changed.
+
+**Next steps.** Record the scenes, edit the video, update the demo table in `script.md`, and log the numbers of the takes used.
+
+### 2026-12-11: Demo speaker notes for one unedited take (Vinay, with Claude Code)
+
+This corrects the previous entry's plan (one clip per scene, cut and joined, race at 2x).
+
+**Decisions (Vinay).**
+- The demo is about 3.5 minutes, recorded as **one continuous take with no editing**. The narration is spoken during the take.
+- The notes should sound natural and explain what each scene's function in `demo.py` does behind the scenes, including which models are used.
+
+**Implementation.**
+- New `project_docs/presentation/DEMO_SPEAKER_NOTES.md`. For each scene: the lines to say, each tied to an on-screen cue, not a clock; fallback lines (the race shows no wrong run, or the live call fails); a "behind the scenes" note per scene; and answers to likely questions.
+- `DEMO_RECORDING.md` sections 3 and 4 were rewritten for a single take:
+  - one shell loop runs the five scenes, and Enter starts the next: `clear; for s in analyze race speed names live; do read -s; clear; demo $s; done`;
+  - the microphone is on;
+  - a dress rehearsal comes first;
+  - what to do on camera when something fails.
+- The editing steps (2x race, joining clips, title cards) were removed.
+
+**Facts the notes rely on** (checked in the code):
+- Scenes 1, 2 and 4 make no model calls.
+- Scene 3 replays `experiments/final_eval/raw/rec/S01_0.pkl`. `ReplayModel` in `demo_runner.jac` uses the MD5 of the prompt and sleeps for the recorded latency. The answers were recorded live from `claude-cc/sonnet` (`FINAL_EVALUATION.md`, "Running").
+- Scene 5 is live `claude-cc/sonnet`. `DEMO_MODEL` defaults to it, and `src/sigil_claude_cc.jac` runs the local `claude` CLI. Calls go through `claude-count.sh`, capped at 6, and the two versions run one after the other.
+- The `default_model = "gpt-4o-mini"` in the per-version `jac.toml` that `demo.py` writes is never called.
+
+**Analysis.**
+- The spoken text is 367 words, without the fallback lines: about 2:45 at 135 words a minute.
+- The program run times from the dry run add up to about 2:20 (22 + 45 + 27 + 23 + about 30 s), plus about 25 s of opening and wrap-up. Expected take: about 3:20 to 3:40.
+- Not timed with a speaker yet. `zsh -c 'read -s'` was checked to work, but the full loop has not been run end to end.
+
+**Next steps.** Dress rehearsal with a timer, then the take. Log its numbers from `DEMO_RESULTS`, and update the demo table in `script.md`.
+
+### 2026-12-11: Demo speaker notes rewritten to name what each version does (Vinay, with Claude Code)
+
+**Decisions (Vinay).** The previous notes were not clear enough. Each version must be described by what it does:
+1. Sigil as it is today: every step in order, no parallelism.
+2. Data dependency inference + parallelism (on screen: "Data only").
+3. Data dependency inference + effect inference + parallelism (on screen: "Ours").
+
+The script should be descriptive throughout.
+
+**Implementation.** `project_docs/presentation/DEMO_SPEAKER_NOTES.md` was rewritten:
+- a table of the three versions at the top;
+- the opening defines all three and maps them to the on-screen labels;
+- each scene names which versions it compares and says which inference produces what is shown;
+- **Before Enter** lines introduce the next scene while the previous result is still on screen, so the lines said during a scene fit its run time;
+- the wrap-up contrasts the three versions;
+- a new likely question, "Is everything inferred?": data dependences come from the AG-IR, effects are inferred from code, declared effects are checked against the code, and unreadable code is treated as touching everything.
+
+**Claims added, and their source.**
+- "Data only would be just as fast here" (scene 3): `FINAL_EVALUATION.md` line 156, where the carries-only and effects geometric means are both 1.436x on the model-stage tasks. Data only was not run in the demo's speed scene.
+- "Data only would always run them together" (scene 4): from `two_names.agir`. `save_a` reads `file_a`, `save_b` reads `file_b`, and neither writes a carry, so there is no data dependence between them. No data-only version of this program was built or run.
+
+**Analysis.** The spoken text is 552 words, without the fallback lines: about 3:40 at 150 words a minute, about 4:05 at 135. That is over the 3:30 target unless it is spoken briskly. Not timed with a speaker.
+
+**Open questions**
+- [ ] Is 3:40 to 4:00 acceptable, or should the script be cut to about 480 words? The scene 1 and scene 3 "Before Enter" lines are the easiest to shorten.
+
+### 2026-12-11: Speaker notes turned into a run sheet with typed and spoken parts marked (Vinay, with Claude Code)
+
+**Decisions (Vinay).** The same file should list every terminal command as well as every spoken line, and make the two visually distinct.
+
+**Implementation.** `project_docs/presentation/DEMO_SPEAKER_NOTES.md` is now a run sheet:
+- **Marks:** a legend at the top. ⌨️ **TYPE** puts commands in code blocks, 🎤 **SAY** puts speech in quotes, ⏎ **ENTER** marks a key press, 👀 **WHEN YOU SEE** gives an on-screen cue, and 🔴/⏹ start and stop the recording.
+- **Part A, off camera:** 8 steps.
+  - `cd` to the repo;
+  - set `PROMPT` and the `demo` function with `/usr/bin/python3`;
+  - `jac --version`;
+  - `claude -p "Reply with ok"`;
+  - `demo setup`;
+  - `export DEMO_RESULTS=...`;
+  - the scene loop;
+  - start recording.
+- **Part B, the take:** each scene is a sequence of 👀 cue, 🎤 line, ⏎ Enter. The fallback lines are marked ⚠️. The behind-the-scenes notes are folded into `<details>` blocks.
+- **Part C, after the take:** `cat "$DEMO_RESULTS"`.
+- The spoken text is unchanged from the previous entry.
+
+**Correction to the previous entry.** The spoken text is **585 words**, not 552: the earlier count missed some table lines. That is about 3:55 at 150 words a minute and about 4:20 at 135, so the script is over the 3:30 target at either pace. The run sheet's header now says so.
+
+**Open questions**
+- [x] Cut the script to about 480 words so it fits 3:30? (This replaces the previous entry's question, which used the wrong count.) **Answered (Vinay):** yes, the whole take must run under 3:30, and the script must stay clear. Done in the next entry.
+
+### 2026-12-11: Demo run sheet fitted to 3:30 by speaking over the running programs (Vinay, with Claude Code)
+
+**Decisions (Vinay).**
+- The whole demo must run under 3:30, but stay clear about what we did. Vinay speaks while the programs run.
+- The demo is part of the presentation video, not a separate one.
+
+**Implementation.** `project_docs/presentation/DEMO_SPEAKER_NOTES.md`:
+- All five scenes are kept, the race at 10 runs.
+- **Talk placed inside the scenes.** Each scene's first line is said while it starts up, and Enter is pressed right after a scene's last line. The separate "Before Enter" introductions were removed.
+- **The opening is said on slide 8,** then 🖥️ SWITCH to the terminal. The wrap-up ends with a switch back to PowerPoint for slide 9.
+- **Part A, step 8** now records the whole screen with the microphone on, so the slides and the terminal are in one video, in place of recording the terminal window.
+- **Scene 4** refers back to "the check Abhayjit showed" (slide 6), not explaining it again.
+- **Moved to "If someone asks":** "Data only would be just as fast here".
+- **Dropped:** the "three milliseconds" line in scene 1.
+- **Added:** a demo clock per scene, and a stopwatch checkpoint (past 2:20 at scene 4: skip scene 5's optional line).
+
+**Analysis.** The estimate counts the spoken words per section. A section takes as long as the longer of its talk (at 140 words a minute) and its program run time (the dry-run times from earlier today; live is taken as 28 s from the 2026-12-10 take).
+
+| Part | Words | Talk | Program | Takes |
+|---|---|---|---|---|
+| Opening | 63 | 27 s | | 27 s |
+| 1 analyze | 64 | 27 s | 22 s | 27 s |
+| 2 race | 111 | 47 s | 45 s | 47 s |
+| 3 speed | 64 | 27 s | 27 s | 27 s |
+| 4 names | 60 | 25 s | 23 s | 25 s |
+| 5 live | 58 | 24 s | about 28 s | 28 s |
+| Wrap-up | 31 | 13 s | | 13 s |
+| Enter presses | | | | 5 s |
+| **Total** | **451** | | | **199 s = 3:19** |
+
+The margin is 11 s. The biggest unknown is the live scene: Sonnet's latency varies, and that scene was not run today. The estimate has not been timed with a speaker.
+
+**Next steps.** A dress rehearsal with a stopwatch, including the switches between PowerPoint and the terminal.
+
+### 2026-12-11: Demo script reworked for results already on screen (Vinay, with Claude Code)
+
+This replaces the live-take plan of the previous entry (the scene loop, the cues, the timing per running scene).
+
+**Decisions (Vinay).**
+- Every scene is run before recording, and the output is left on the terminal. During the recording Vinay only shows, points and talks.
+- The script must also explain what each `demo` command does behind the scenes.
+- Vinay will run all the scenes once more, and the script is based on that final run.
+
+**Implementation.** `project_docs/presentation/DEMO_SPEAKER_NOTES.md` was rewritten:
+- **Marks:** 🖥️ SHOW, 👉 POINT AT, 🎤 SAY, and 📖 WHAT THE COMMAND DID (visible, not folded; not to read out).
+- **Top of the file:**
+  - a table of each `demo` command, its function in `demo.py`, what it runs and which model it uses;
+  - what `setup()` builds;
+  - the three versions;
+  - a table of blanks (⟨…⟩) to fill from the final run, with where each one is on screen and in the JSON.
+- **Numbers left blank:** the spoken numbers are blanks, because the final run will replace them.
+- **Scene 2:** a note that the scene clears the screen before showing the two logs, so the 10-run table may need scrolling up to. The fallback for a race-free run is kept.
+- **Scene 5:** a warning not to call the live reviews identical.
+- **Spoken text:** 477 words, about 3:24 at 140 words a minute.
+- **Checked:** `census.jac` imports `infer_effects_explained` (`effects.jac`) and builds the groups with `extract_concurrency`. The 📖 note for scene 1 says so.
+
+**Analysis.** Vinay's runs earlier today, from `experiments/demo/takes_20261211.jsonl`. The file is new and untracked.
+- analyze, run 3 times: data only 1 group of 5, ours 5 groups; 3.13, 3.00 and 3.14 ms.
+- race (10 runs): data only 7 of 10, wrong in runs 5, 7 and 8 (all lost keys); run 5 lost `columns` and `rows`. Ours 10 of 10.
+- speed (replay): Sigil today 17.51 s, ours 6.366 s, 2.751x; `review.md` identical (4,361 characters each).
+- names: run 1 (`a.json`, `b.json`) `parallel`, 1.197 s; run 2 (`a.json`, `./a.json`) `serialized` ("fs targets alias: a.json"), 2.116 s; both entries saved.
+- live (Claude Sonnet, one run each): Sigil today 15.644 s, ours 5.859 s, 2.670x. The reviews differ (4,473 vs 3,641 characters), as expected with live answers.
+
+**Next steps.** Fill the blanks from the last line of each scene in `takes_20261211.jsonl` after the final run, then rehearse.
+
+### 2026-12-11: Demo scenes no longer clear or overwrite earlier output (Vinay, with Claude Code)
+
+**Problem (reported by Vinay).** Running the scenes in order wiped output already on the screen. Two places in `experiments/demo/demo.py` caused it:
+1. `race()` cleared the whole screen (`\x1b[2J\x1b[H`) before showing the two logs. That removed the 10-run table and everything above it.
+2. `draw()` (used by `speed` and `live`) jumped to an absolute screen row (`\x1b[5;1H`) and drew the bars there, overwriting whatever was on those rows. It only worked after a `clear`.
+
+`names()` only rewrites its own timer line (`\r` + `\x1b[K`), which is harmless.
+
+**Implementation** (`experiments/demo/demo.py`).
+- `race()`: the screen clear was replaced by a blank line, so the logs print below the table.
+- `draw(rows, scale)`:
+  - The `top` parameter is gone. The first draw prints in place, and each redraw moves the cursor up over exactly the lines the last draw printed (`_drawn`, `\x1b[<n>A\r`). It uses relative moves only.
+  - Bars are cut to the terminal width minus 18 columns, because a wrapped line would break the move-up count. This could happen with slow live calls: 3.1 columns a second fills an 84-column window after about 21 s.
+- `speed()` resets `_drawn` before its first draw.
+- The comments record why.
+
+**Docs.**
+- `DEMO_SPEAKER_NOTES.md`: run without `clear`; scene 2's scroll-up note removed; a 📖 note on the three wrong-run messages ("lost", "the log is unreadable", "crashed on a half-written log").
+- `DEMO_RECORDING.md`: `clear` removed from the rehearsal step and the scene loop.
+
+**Verification.**
+- **Method:** a throwaway terminal emulator (scratchpad `emu.py`: CR, LF, cursor-up, erase-to-end-of-line; it reports any other escape) replayed the real output of each scene, printed after 30 marked "earlier" lines. `DEMO_WORK` was a scratch directory and `DEMO_RESULTS` was unset, so Vinay's `takes_20261211.jsonl` is untouched.
+- **speed:** the 30 earlier lines intact, no other escapes, widest line 71 columns. The final picture shows both versions' bars correctly. Sigil today 17.3 s, ours 6.2 s, 2.79x, `review.md` identical.
+- **race then names, in one stream:** the 30 earlier lines intact, no other escapes, widest line 79. The table, tally, logs and the names output appear one under the other.
+  - race: data only 8 of 10, with run 8 "the log is unreadable" and run 9 "lost: rows"; ours 10 of 10.
+  - names: run 1 parallel, 1.1 s; run 2 in order, 2.1 s; both entries saved.
+- **Not tested:** analyze, which prints only plain lines with colours, and live, which uses the same `draw()` as speed. No test run on a real terminal yet.
+
+### 2026-12-11: Demo script cut down to point-and-say, with what each command runs said out loud (Vinay, with Claude Code)
+
+**Decisions (Vinay).**
+- The audience must hear what each `demo` command runs behind the scenes. Otherwise `demo analyze` and the rest look like something other than the project.
+- The notes for Vinay alone (the command tables, blanks, setup, behind-the-scenes boxes, answers to questions) were not wanted and are removed.
+- The file is only the script: what to point at, and what to say.
+
+**Implementation.** `project_docs/presentation/DEMO_SPEAKER_NOTES.md` was rewritten as 👉 point-at / 🎤 say pairs.
+- **Opening:** says that `demo` is a driver script over our compiler, which compiled each skill's AG-IR into a Jac program in three versions (Sigil today, Data only, Ours), and defines each version.
+- **Each scene** starts by saying what its command runs:
+  - analyze: the compiler's analysis only, on an IR with the declarations removed;
+  - race: the compiled programs run for real, with the reference, random launch order and byte comparison;
+  - speed: the review skill with Claude Sonnet answers replayed at their real delay;
+  - names: a program compiled once, with an inserted path check;
+  - live: Claude Sonnet live through the Claude Code CLI.
+- **Length:** 515 spoken words, about 3:26 at 150 words a minute and 3:40 at 140.
+
+**Numbers used** (Vinay's final run, the last line per scene in `experiments/demo/takes_20261211.jsonl`):
+- analyze: 3.1 ms.
+- race: data only 5 of 10. Run 1 "broken" (log unreadable), run 4 "crash", runs 5, 7 and 8 "lost"; run 5 lost `columns, rows`. Ours 10 of 10.
+- speed: 17.395 s against 6.261 s, 2.778x, identical reviews.
+- names and live of the final run are not in the file. The script says "about one second" and "about two seconds" for names, which match every run so far (1.1 to 1.2 s and 2.1 s). The live times are left blank, to read off the screen.
+
+### 2026-12-11: Demo script updated to Vinay's newest run (Vinay, with Claude Code)
+
+This replaces the numbers in the previous entry. The previous "final run" is no longer the one on screen.
+
+**Analysis.** The newest run, lines 12 to 17 of `experiments/demo/takes_20261211.jsonl`:
+- analyze: data only 1 group of 5, ours 5 groups; 3.04 ms.
+- race: data only 5 of 10. Run 1 "broken" (log unreadable); runs 3, 6, 8 and 9 "lost"; run 3 lost `columns, rows`. Ours 10 of 10.
+- speed (replay): Sigil today 17.399 s, ours 6.261 s, 2.779x; reviews identical (4,361 characters each).
+- names: run 1 (`a.json`, `b.json`) parallel, 1.096 s; run 2 (`a.json`, `./a.json`) serialized ("fs targets alias: a.json"), 2.109 s; both entries saved.
+- live (Claude Sonnet, one run each): Sigil today 15.066 s, ours 7.308 s, 2.062x. The reviews differ (4,423 vs 4,177 characters), as expected with live answers.
+
+Across the four race runs logged today, data only was right 7, 5, 5 and 8 times out of 10 (the 8 is the scratch test), and ours 10 every time.
+
+**Implementation.** `project_docs/presentation/DEMO_SPEAKER_NOTES.md`:
+- **analyze:** "about three milliseconds".
+- **race:** wrong runs 3, 6, 8 and 9 (lost) and 1 (log broken); the log shown is run 3's.
+- **names:** 1.1 s and 2.1 s.
+- **live:** 15.1 s against 7.3 s, "about twice as fast"; the blank is filled.
+- **Speed** is unchanged (17.4 s against 6.3 s, 2.78x).
+- **Length:** 517 spoken words, about 3:26 at 150 words a minute.
+
 ## Files touched so far
 
 | Area | Files |
@@ -2033,3 +2274,5 @@ These are the first takes made with the finished demo program; none was picked o
 | Final-evaluation fixes (2026-12-10) | `src/compiler/mechanical/compiler.jac` (guard fallback not shuffled), `compiler.test.jac`, `assets/osp_runtime.py.txt`, `experiments/effects/trace_effects.py` (pseudo-files, JSON retry), `experiments/effects/replay_runner.jac` (name-resolving unpickler), `experiments/effects/spawn_probe_results.json` (re-run) |
 | Presentation (2026-12-10) | `project_docs/presentation/` (`sigil_effects.pptx`, `sigil_effects.pdf`, `script.md`, `fonts/`, `source/`) |
 | Demo video (2026-12-10) | `experiments/demo/` (`demo.py`, `demo_runner.jac`, `two_names.agir`, `record.py`, `render.py`), `project_docs/presentation/demo/`, `project_docs/presentation/script.md`, `sigil_effects.pptx` (notes only), `source/mkscript.js`, `source/notes.js` |
+| Demo recording guide (2026-12-11) | `project_docs/presentation/DEMO_RECORDING.md`, `DEMO_SPEAKER_NOTES.md` |
+| Demo without screen clears (2026-12-11) | `experiments/demo/demo.py` (`race`, `draw`, `speed`) |

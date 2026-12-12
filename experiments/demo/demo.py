@@ -162,7 +162,9 @@ def race(a):
     cue("tally"); hold(6)
     if not saved: out("  no lost entry this time"); return
     bad, ok = json.loads(saved[1]), json.loads(saved[3])
-    sys.stdout.write("\x1b[2J\x1b[H"); cue("logs"); out(); out("  " + c(WHITE, f"audit.json after run {saved[0]}", True)); out()
+    # No screen clear here (it used to be "\x1b[2J\x1b[H"): the demo is presented with every scene's output
+    # left on the terminal, and the clear wiped the 10-run table and anything above it (2026-12-11).
+    out(); cue("logs"); out(); out("  " + c(WHITE, f"audit.json after run {saved[0]}", True)); out()
     out("  " + c(ORANGE, f"{'Data only':40s}", True) + c(BLUE, "Ours", True)); out()
     def short(v): s = json.dumps(v); return s if len(s) <= 20 else s[:17] + "..."
     for k in sorted(ok):
@@ -172,20 +174,27 @@ def race(a):
 
 # ---- 3 and 5. speed ---------------------------------------------------------
 SLOTS = [("security_pass", "security"), ("readability_pass", "readability"), ("coverage_pass", "tests")]
-def draw(rows, top, scale):
-    """both versions on one time axis, redrawn in place from the runs' own events"""
-    buf = f"\x1b[{top};1H"
+_drawn = [0]   # lines the last draw() printed: the next draw moves up over exactly those
+def draw(rows, scale):
+    """both versions on one time axis, redrawn in place from the runs' own events.
+    Only relative cursor moves: it used to jump to an absolute row ("\x1b[5;1H"), which overwrote whatever
+    was on screen there when scenes run one after another without `clear` (2026-12-11)."""
+    width = shutil.get_terminal_size((84, 25)).columns
+    buf = f"\x1b[{_drawn[0]}A\r" if _drawn[0] else ""   # "\x1b[0A" would still move up one line
+    n = 0
     for title, col, r in rows:
         ev = r.events() if r else []; b = next((e["t"] for e in ev if e["ev"] == "begin"), None); f = next((e for e in ev if e["ev"] == "finish"), None)
         now = (f["secs"] if f else time.time() - b) if b else 0.0
-        buf += "  " + c(col, f"{title:14s}", True) + c(WHITE, f"{now:5.1f} s", True) + ("  " + c(GREEN, "✓ done", True) if f else "") + "\x1b[K\r\n"
+        buf += "  " + c(col, f"{title:14s}", True) + c(WHITE, f"{now:5.1f} s", True) + ("  " + c(GREEN, "✓ done", True) if f else "") + "\x1b[K\r\n"; n += 1
         for slot, label in SLOTS:
             s = next((e["t"] - b for e in ev if e.get("call") == slot and e["ev"] == "start"), None); e_ = next((e["t"] - b for e in ev if e.get("call") == slot and e["ev"] == "end"), None)
             bar = ""
             if s is not None:
                 e2 = e_ if e_ is not None else now; x0 = round(s * scale); bar = " " * x0 + "█" * max(1, round(e2 * scale) - x0)
-            buf += c(GREY, f"    {label:13s}") + c(col, bar) + "\x1b[K\r\n"
-        buf += "\x1b[K\r\n"
+            bar = bar[:max(0, width - 18)]   # a wrapped line would break the move-up count (slow live calls)
+            buf += c(GREY, f"    {label:13s}") + c(col, bar) + "\x1b[K\r\n"; n += 1
+        buf += "\x1b[K\r\n"; n += 1
+    _drawn[0] = n
     sys.stdout.write(buf); sys.stdout.flush()
 
 def speed(a, live=False):
@@ -197,17 +206,17 @@ def speed(a, live=False):
     if live:   # one after the other, so the two versions never compete for the model
         r1 = mk("review_today").ready(); r2 = mk("review_ours").ready(); sets = [([r1, None], r1), ([r1, r2], r2)]
     else: r1, r2 = mk("review_today").ready(), mk("review_ours").ready(); sets = [([r1, r2], None)]
-    draw([(t, col, None) for t, col in cols], 5, scale); hold(2)
+    _drawn[0] = 0; draw([(t, col, None) for t, col in cols], scale); hold(2)
     for shown, only in sets:
         for r in ([only] if only else [r1, r2]): r.start()
         cue("go" if not (live and only is r2) else "go2")
         while True:
-            draw([(t, col, r) for (t, col), r in zip(cols, shown)], 5, scale)
+            draw([(t, col, r) for (t, col), r in zip(cols, shown)], scale)
             if all(r.get("finish") for r in ([only] if only else [r1, r2])): break
             time.sleep(0.05)
     f1, f2 = r1.finish(), r2.finish()
     if f1["error"] or f2["error"]: sys.exit(f1["error"] or f2["error"])
-    draw([(t, col, r) for (t, col), r in zip(cols, (r1, r2))], 5, scale)
+    draw([(t, col, r) for (t, col), r in zip(cols, (r1, r2))], scale)
     cue("done"); x = f1["secs"] / f2["secs"]; same = f1["files"] == f2["files"] and f1["report"] == f2["report"]
     out("  " + c(WHITE, f"{x:.2f}× faster", True) + ("" if live else "     " + (c(GREEN, "✓ both review.md files are identical", True) if same else c(RED, "✗ the reviews differ", True))))
     if live: out("  " + c(GREY, "Both versions made 3 model calls and saved review.md.") if all(len([e for e in r.events() if e["ev"] == "start"]) == 3 and f["files"]["review.md"] for r, f in ((r1, f1), (r2, f2))) else c(RED, "  unexpected calls or files"))
