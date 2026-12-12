@@ -22,10 +22,12 @@ import os;
 import re;
 import from .toolib { builtin, builtin_names, builtin_catalogue }
 import from .envbind { extract_manifest, preflight_src, runpy_src, exec_subprocess_tools }
-import from ...sigil_agir_yaml { load_agir }
-import from ...sigil_ais { PSEUDO_TOOLS }
+import from .concurrency { extract_concurrency }
+import from src.sigil_agir_yaml { load_agir }
+import from src.sigil_ais { PSEUDO_TOOLS }
 import glob as _glob;
 import textwrap;
+import copy;
 import traceback;
 import yaml;
 
@@ -959,7 +961,7 @@ def _out_path_name(name: any) -> bool {
     return bool(re.search(r"(_out|_output|_dest|_destination|_target)(_?(path|file|dir|name|location))$", n));
 }
 
-def _bind_args(params: any, reads: any, carries: any, types: any, write_target: str = "") -> str {
+def _bind_arg_list(params: any, reads: any, carries: any, types: any, write_target: str = "") -> list[any] {
     rl: list[any] = list(_list(reads));
     ck = list(carries);
     out: list = [];
@@ -1068,7 +1070,77 @@ def _bind_args(params: any, reads: any, carries: any, types: any, write_target: 
         if str(b).startswith("self.") { used.append(str(b)[5:]); }
         i += 1;
     }
-    return _j(", ", out);
+    return out;
+}
+
+def _bind_args(params: any, reads: any, carries: any, types: any, write_target: str = "") -> str {
+    return _j(", ", _bind_arg_list(params, reads, carries, types, write_target));
+}
+
+# _bind_args that also RECORDS {param: argument expression} per node. The ILP
+# stage lowering's runtime alias guard compares the exact expressions the step
+# passes for an effect's target parameter — not the carry concurrency.jac binds
+# by position, which disagrees with these role heuristics (review probe p9: the
+# analysis saw `path_b`, the sequential call passed "path_b.out"). A node that
+# binds the same tool two different ways is recorded as ambiguous ("?").
+def _bind_args_rec(rec: dict[str, any], nid: str, params: any, reads: any, carries: any, types: any, write_target: str = "") -> str {
+    al = _bind_arg_list(params, reads, carries, types, write_target);
+    m: dict[str, any] = {};
+    pl = _list(params);
+    for k in range(len(pl)) {
+        if k < len(al) { m[str(pl[k])] = str(al[k]); }
+    }
+    prev = rec.get(nid);
+    if (prev is not None) and (prev != m) { rec[nid] = "?"; }
+    else { rec[nid] = m; }
+    return _j(", ", al);
+}
+
+# A step that may sit in an ILP stage: its NORMAL lowered body is moved into a
+# walker method and run on the flow pool. Excluded: control flow (never in a
+# chain anyway), a legacy CALL sub-agent, and the author+execute `script` fold,
+# which exec()s an authored program in-process.
+def _stage_member_ok(n: any) -> bool {
+    if not isinstance(n, dict) { return False; }
+    nt = str(n.get("type") or "");
+    if nt not in (list(GEN_TYPES) + ["COMPUTE", "OBSERVE", "ACT"]) { return False; }
+    if (nt == "DELEGATE") and (str(n.get("from_legacy") or "") == "CALL") { return False; }
+    if ("script" in _list(n.get("reads"))) or ("script" in _list(n.get("writes"))) { return False; }
+    return True;
+}
+
+# A body that may move into a method and run on a thread: no walker control
+# (visit/disengage/report/here), no early `return` (it would leave the method,
+# not the ability), no nested spawn/flow/wait. Comments and string literals are
+# ignored; a false hit only keeps the stage sequential.
+def _stage_safe(body: list[any]) -> bool {
+    if not body { return False; }
+    code: list[str] = [];
+    for ln in body {
+        for sub in str(ln).split("\n") {
+            st = sub.strip();
+            if st.startswith("#") { continue; }
+            code.append(re.sub(r'"(?:\\.|[^"\\])*"', '""', st));
+        }
+    }
+    return not re.search(r"\b(visit|disengage|return|spawn|flow|wait|here|report)\b", "\n".join(code));
+}
+
+# Runtime expression for one side of a stage alias guard (concurrency.jac
+# stage_guards): the argument the step's call passes for the effect's target
+# parameter, else the carry the target names, else the literal. "" = cannot
+# resolve, and the caller keeps that stage sequential.
+def _ilp_target_expr(nid: str, target: str, param: str, bound_rec: dict[str, any], ckeys: list[any]) -> str {
+    if param {
+        rec = bound_rec.get(nid);
+        if not isinstance(rec, dict) { return ""; }
+        pn = _param(param);
+        if pn in rec { return str(rec[pn]); }
+        if param in rec { return str(rec[param]); }
+        return "";
+    }
+    if target in ckeys { return "self." + _safe(target); }
+    return _q(target);
 }
 
 def _shared_helpers() -> str {
@@ -1436,6 +1508,9 @@ def _normalize_builtins(ir: any) -> None {
         t["sig"] = str(bi["sig"]);
         t["body"] = str(bi["body"]);
         if not str(t.get("surface") or "").strip() { t["surface"] = str(bi["surface"]); }
+        # and its effects: concurrency.jac reads them off this (now bodied) tool to
+        # decide which stages may run as flow/wait; without them an ACT is fs:write(*).
+        if (not t.get("effects")) and bi.get("effects") { t["effects"] = list(bi["effects"]); }
     }
 }
 
@@ -2237,7 +2312,36 @@ def _exec_repair_lines(tgt: any, aarg: str, tt: str) -> list[any] {
     ];
 }
 
-def _emit_walker(ir: any) -> list[any] {
+# {node id: {param: argument expression}} from the last dry walker pass.
+glob _DRY_BOUND: dict[str, any] = {};
+
+# The arguments the lowering will ACTUALLY pass at each tool call, for the effect
+# analysis. concurrency.jac used to bind an effect's parameter to the node's
+# reads by position; _bind_arg_list uses role rules (a `path` never takes the
+# content carry; a deliverable gets `_outname(self.task, "<carry>.out")`), so the
+# two disagreed: in hipaa, two write_file steps writing review_file.out and
+# technical_file.out both looked like fs:write(answer_md) and were serialized.
+# A dry pass of this same walker emission (stage lowering off, on a copy, with the
+# transpile-scoped globals restored) records them through _bind_args_rec, the
+# record the runtime alias guard already reads, so analysis and code cannot drift.
+def _lowering_bindings(ir: any) -> dict[str, any] {
+    fb = list(_FALLBACKS);
+    im = list(_INTERMEDIATES);
+    _DRY_BOUND.clear();
+    try {
+        _emit_walker(copy.deepcopy(ir), True);
+    } except Exception as _e {
+        _DRY_BOUND.clear();          # no bindings: the analysis falls back to position
+    } finally {
+        _FALLBACKS.clear();
+        _FALLBACKS.extend(fb);
+        _INTERMEDIATES.clear();
+        _INTERMEDIATES.extend(im);
+    }
+    return dict(_DRY_BOUND);
+}
+
+def _emit_walker(ir: any, _dry: bool = False) -> list[any] {
     wlk = _dict(ir.get("walker"));
     fm = _dict(ir.get("_frontmatter"));
     name = wlk.get("name") or (_camel(fm.get("name", "agent")) + "Agent");
@@ -2430,6 +2534,36 @@ def _emit_walker(ir: any) -> list[any] {
         join_indeg[_jid] = "max(1, " + _j(" + ", _parts) + ")";
     }
 
+    # Effect-safe ILP stages from concurrency.jac. Each member's NORMAL body —
+    # every per-node lowering: fence stripping, list cleanup, the edit path, the
+    # empty-answer retry, the bound tool call with its real destination — is
+    # moved into a walker method `_stg_<nid>`, and the stage head runs those
+    # methods on the flow pool (post-pass after the node loop). The first cut
+    # rebuilt only each step's call expression, which dropped all of that
+    # (review findings 1-2: `_apply_edits` lost, both writes bound to
+    # artifact.out). SIGIL_ILP=0 turns stage lowering off (sequential baseline).
+    ilp_stage_of: dict[str, str] = {};
+    ilp_members: dict[str, list[str]] = {};
+    ilp_guards: dict[str, any] = {};
+    stage_bodies: dict[str, list[any]] = {};
+    bound_rec: dict[str, any] = {};
+    if (not _dry) and (str(os.environ.get("SIGIL_ILP", "1")).strip().lower() not in ["0", "false", "off", "no"]) {
+        by_nid_map: dict[str, any] = {};
+        for n0 in _list(ir.get("nodes")) {
+            if isinstance(n0, dict) and n0.get("id") { by_nid_map[str(n0["id"])] = n0; }
+        }
+        _conc_info = extract_concurrency(ir, _lowering_bindings(ir));
+        for stg in _list(_conc_info.get("stages")) {
+            sids = [str(x) for x in _list(stg)];
+            if len(sids) < 2 { continue; }
+            if not all([_stage_member_ok(by_nid_map.get(x)) for x in sids]) { continue; }
+            ilp_members[sids[0]] = sids;
+            for x in sids { ilp_stage_of[x] = sids[0]; }
+        }
+        ilp_guards = _dict(_conc_info.get("stage_guards"));
+    }
+    out.append("    #__ILP_HAS_STAGE_DONE__");
+
     spawn_sibs: list[any] = [];   # [[sibling_walker_name, worker_slot_name], …] emitted after the main walker
     for n in _list(ir.get("nodes")) {
         if not isinstance(n, dict) { continue; }
@@ -2555,7 +2689,8 @@ def _emit_walker(ir: any) -> list[any] {
                         # an EMPTY text answer is retried once without thinking: glm-5.2 under
                         # reasoning_effort=low returned "" for a whole solver script (exam-block:
                         # empty model file -> "no JSON payload"); think=False returned it
-                        body.append(f"        if not str(self.{_safe(tgt)}).strip() {{ _nothink_push(); self.{_safe(tgt)} = {val}; _nothink_pop(); }}");
+                        # try/finally: a retry that RAISES must not leave this thread in no-think
+                        body.append(f"        if not str(self.{_safe(tgt)}).strip() {{ _nothink_push(); try {{ self.{_safe(tgt)} = {val}; }} finally {{ _nothink_pop(); }} }}");
                     }
                     body.append(f"        _tui_llm_out(self.{_safe(tgt)});");
                     # MULTI-WRITE GEN slot: the IR may declare a model node that produces
@@ -2633,7 +2768,7 @@ def _emit_walker(ir: any) -> list[any] {
             # the route looped through its repair edge until the step budget blew.
             stR = _node_tool(ir, nid, n);
             if stR and writes {
-                exprR = _toolfn_prefix(str(stR[0])) + "(" + _bind_args(stR[1], reads, carries, types) + ")";
+                exprR = _toolfn_prefix(str(stR[0])) + "(" + _bind_args_rec(bound_rec, str(nid), stR[1], reads, carries, types) + ")";
                 for alR in _assign_writes(writes, exprR, carries, types) { body.append(alR); }
             }
             branches: list[any] = [];
@@ -2675,7 +2810,7 @@ def _emit_walker(ir: any) -> list[any] {
             tgt3 = writes[0] if writes else None;
             st3 = _node_tool(ir, nid, n);
             if st3 {
-                expr3 = _toolfn_prefix(str(st3[0])) + "(" + _bind_args(st3[1], reads, carries, types) + ")";
+                expr3 = _toolfn_prefix(str(st3[0])) + "(" + _bind_args_rec(bound_rec, str(nid), st3[1], reads, carries, types) + ")";
                 for al3 in _assign_writes(writes, expr3, carries, types) { body.append(al3); }
             } elif can_dispatch and tgt3 and (tgt3 in ckeys) {
                 body.append(f"        self.{_safe(tgt3)} = _run_sense(self.{route_field}.name, self.args);");
@@ -2724,7 +2859,7 @@ def _emit_walker(ir: any) -> list[any] {
             stA = _node_tool(ir, nid, n);
             tool_exprA = False;
             if (not expr) and stA {
-                expr = _toolfn_prefix(str(stA[0])) + "(" + _bind_args(stA[1], reads, carries, types, wt5) + ")";
+                expr = _toolfn_prefix(str(stA[0])) + "(" + _bind_args_rec(bound_rec, str(nid), stA[1], reads, carries, types, wt5) + ")";
                 tool_exprA = True;
             }
             # ACT with no tool but a str content carry it reads -> write it to a
@@ -2762,7 +2897,7 @@ def _emit_walker(ir: any) -> list[any] {
             tgtP = writes[0] if writes else None;
             stP = _node_tool(ir, proc, {"tool": proc}) if proc else [];
             if stP {
-                exprP = _toolfn_prefix(str(stP[0])) + "(" + _bind_args(stP[1], reads, carries, types) + ")";
+                exprP = _toolfn_prefix(str(stP[0])) + "(" + _bind_args_rec(bound_rec, str(nid), stP[1], reads, carries, types) + ")";
                 for alP in _assign_writes(writes, exprP, carries, types) { body.append(alP); }
             } elif proc {
                 argP = "self.task";
@@ -2780,7 +2915,7 @@ def _emit_walker(ir: any) -> list[any] {
             # is lowered with the edges in Stage D). Emit the productive call.
             stL = _node_tool(ir, nid, n);
             if stL {
-                expr = _toolfn_prefix(str(stL[0])) + "(" + _bind_args(stL[1], reads, carries, types) + ")";
+                expr = _toolfn_prefix(str(stL[0])) + "(" + _bind_args_rec(bound_rec, str(nid), stL[1], reads, carries, types) + ")";
                 for alL in _assign_writes(writes, expr, carries, types) { body.append(alL); }
             } else {
                 body.append(f"        # LOOP {nid}");
@@ -2841,7 +2976,7 @@ def _emit_walker(ir: any) -> list[any] {
                         }
                     }
                 }
-                expr = _toolfn_prefix(str(stC[0])) + "(" + _bind_args(stC[1], reads, carries, types, wtC) + ")";
+                expr = _toolfn_prefix(str(stC[0])) + "(" + _bind_args_rec(bound_rec, str(nid), stC[1], reads, carries, types, wtC) + ")";
                 for alC in _assign_writes(writes, expr, carries, types) { body.append(alC); }
             } elif n.get("body") {
                 tgtC = writes[0] if writes else None;
@@ -2873,6 +3008,13 @@ def _emit_walker(ir: any) -> list[any] {
             _gbody.append("        }");
             body = _gbody;
         }
+        # an ILP stage member parks its finished body for the post-pass; a body
+        # that is not stage-safe stays inline and keeps its whole stage sequential
+        if (str(nid) in ilp_stage_of) and body and (not has_flow) and _stage_safe(body) {
+            stage_bodies[str(nid)] = body;
+            _mk = "HEAD" if (ilp_stage_of[str(nid)] == str(nid)) else "MEMBER";
+            body = [f"        #__ILP_{_mk}__{nid}"];
+        }
         # Nodes that didn't emit their own flow (everything but ROUTE/TERMINAL) get
         # guard-aware OSP flow: guarded edges -> conditional visits, total else, and
         # no unconditional self-loop.
@@ -2882,6 +3024,105 @@ def _emit_walker(ir: any) -> list[any] {
         for b2 in body { out.append(b2); }
         out.append("    }");
         out.append("");
+    }
+    # ---- ILP post-pass: lower each stage whose members all parked a body ------
+    _ilp_repl: dict[str, list[any]] = {};
+    _ilp_meths: list[any] = [];
+    _ilp_any = False;
+    for _hd in list(ilp_members.keys()) {
+        _mem = list(ilp_members[_hd]);
+        _okst = all([(m in stage_bodies) for m in _mem]);
+        _gx: list[str] = [];
+        if _okst {
+            for g in _list(ilp_guards.get(_hd)) {
+                gl = _list(g);
+                if len(gl) < 7 { _okst = False; break; }
+                if (str(gl[0]) not in _mem) or (str(gl[1]) not in _mem) { continue; }
+                eu = _ilp_target_expr(str(gl[0]), str(gl[3]), str(gl[4]), bound_rec, ckeys);
+                ev = _ilp_target_expr(str(gl[1]), str(gl[5]), str(gl[6]), bound_rec, ckeys);
+                if (not eu) or (not ev) { _okst = False; break; }
+                _gxe = f"[{_q(str(gl[2]))}, {eu}, {ev}]";
+                if _gxe not in _gx { _gx.append(_gxe); }
+            }
+        }
+        if not _okst {
+            # sequential, exactly as without the stage
+            for m in _mem { if m in stage_bodies { _ilp_repl[m] = stage_bodies[m]; } }
+            continue;
+        }
+        _ilp_any = True;
+        for m in _mem {
+            _ilp_meths.append(f"    def _stg_{_safe(m)}() {{");
+            for _bl in stage_bodies[m] { _ilp_meths.append(_bl); }
+            _ilp_meths.append("    }");
+            _ilp_meths.append("");
+            if m != _hd {
+                _ilp_repl[m] = [f"        if not self._stage_done.get({_q(m)}, False) {{ self._stg_{_safe(m)}(); }}"];
+            }
+        }
+        # Launch by NAME, never through a loop variable: Jac's `flow` binds the
+        # variables of its expression late, when the pool thread starts. A head that
+        # did `[flow _fn() for _fn in fns]` sometimes ran the LAST step twice and the
+        # other not at all (effects benchmark p10, under SIGIL_ILP_SHUFFLE: one of two
+        # ledger files never written; a plain for-loop of `flow _g()` ran the last of
+        # five functions five times). `self._stg_<id>` is a constant callee; the
+        # (optionally shuffled) index list only picks the launch order.
+        _idx = ", ".join([str(k) for k in range(len(_mem))]);
+        _launch: list[str] = [];
+        _seqrun: list[str] = [];
+        for k in range(len(_mem)) {
+            _kw = "if" if k == 0 else "elif";
+            _launch.append(f"{_kw} _k == {k} {{ _ilp_futs.append(flow self._stg_{_safe(_mem[k])}()); }}");
+            _seqrun.append(f"{_kw} _k == {k} {{ self._stg_{_safe(_mem[k])}(); }}");
+        }
+        _par: list[str] = ["_ilp_futs: list[any] = [];", "for _k in _ilp_order([" + _idx + "]) {"];
+        for ll in _launch { _par.append("    " + ll); }
+        _par = _par + [
+            "}",
+            "_ilp_errs: list[Exception] = [];",
+            "for _f in _ilp_futs { try { wait _f; } except Exception as _e { _ilp_errs.append(_e); } }",
+            "if _ilp_errs { raise _ilp_errs[0]; }"
+        ];
+        _hl: list[any] = [
+            f"        # Effect-safe ILP stage {_mem}: each step's full body runs as _stg_<id> on the flow pool"
+        ];
+        if _gx {
+            # runtime alias guard: distinct names may still hold one path/URL/key
+            _hl.append(f"        if _ilp_distinct([{', '.join(_gx)}]) {{");
+            for pl in _par { _hl.append("            " + pl); }
+            _hl.append("        } else {");
+            # The guard found the targets alias: the steps CONFLICT, so the
+            # authored order is the only correct one. Never shuffle this path:
+            # under SIGIL_ILP_SHUFFLE it used to run e.g. two writes of one file
+            # in random order, so the benchmark scored a correct serialization
+            # as wrong (final evaluation, 2026-12-10: path-alias skill).
+            _hl.append("            for _k in [" + _idx + "] {");
+            for sl in _seqrun { _hl.append("                " + sl); }
+            _hl.append("            }");
+            _hl.append("        }");
+        } else {
+            for pl in _par { _hl.append("        " + pl); }
+        }
+        for m in _mem[1:] { _hl.append(f"        self._stage_done[{_q(m)}] = True;"); }
+        _ilp_repl[_hd] = _hl;
+    }
+    if ilp_members {
+        _rebuilt: list[any] = [];
+        for ln in out {
+            _st = str(ln).strip();
+            if _st == "#__ILP_HAS_STAGE_DONE__" {
+                if _ilp_any { _rebuilt.append("    has _stage_done: dict[str, bool] = {};"); }
+                continue;
+            }
+            if _st.startswith("#__ILP_HEAD__") or _st.startswith("#__ILP_MEMBER__") {
+                for _rl in _list(_ilp_repl.get(_st.split("__", 2)[2])) { _rebuilt.append(_rl); }
+                continue;
+            }
+            _rebuilt.append(ln);
+        }
+        out = _rebuilt + _ilp_meths;
+    } else {
+        out = [ln for ln in out if str(ln).strip() != "#__ILP_HAS_STAGE_DONE__"];
     }
     out.append("}");
     # Sibling walkers for every SPAWN node: a focused worker spawned on `root`,
@@ -2903,6 +3144,10 @@ def _emit_walker(ir: any) -> list[any] {
         out.append("        }");
         out.append("    }");
         out.append("}");
+    }
+    if _dry {
+        _DRY_BOUND.clear();
+        _DRY_BOUND.update(bound_rec);
     }
     return [_j("\n", out), name];
 }
@@ -3251,6 +3496,10 @@ def _alias_when_guards(ir: any) -> None {
 
 def _transpile(ir_text: str, name: str, model_name: str = "") -> str {
     ir = _load_ir(ir_text);
+    # `types:` is optional in a hand-written IR, but seven readers take
+    # ir.get("types") raw and iterate it (`_arch`: `c in list(types)`), so an IR
+    # without the key died with "'NoneType' object is not iterable". Normalize once.
+    if isinstance(ir, dict) and not isinstance(ir.get("types"), dict) { ir["types"] = {}; }
     _alias_when_guards(ir);
     _normalize_builtins(ir);            # builtin sig/body onto the shared IR, before node binding
     _widen_repair_reads(ir);

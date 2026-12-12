@@ -29,6 +29,26 @@ Every node, regardless of family, has:
 | `doc` / `sem` | the node's semantic prompt (model nodes) | yes |
 | `tool` / `serves` | binds a Boundary/Code node to a tool (mechanism) | yes |
 | `autonomy.tools` | tool list a model node may ReAct over | optional |
+| `effects` | side-effect tags (`pure`, `fs:read(t)`, `fs:write(t)`, `net:read(t)`, `net:write(t)`, `env:read(t)`, `env:write(t)`, `carry:write(t)`, `proc:exec`) | optional |
+
+**Effects (`effects`, on a node or on its tool).** `t` is a tool parameter name (bound to the
+argument the node passes for it), a carry name, or a literal. `carry:write(p)` marks an in-place
+mutation of a parameter. When a code tool declares nothing, the compiler **infers** effects from
+its body (`src/compiler/mechanical/effects.jac`: `open`/`pathlib`/`os`/`shutil` file calls,
+`subprocess`, `requests`/`urllib`, `os.environ`, parameter mutation). A shell `command:`, and a
+static `subprocess`/`os.system` command in a body, is read too
+(`src/compiler/mechanical/shell_effects.jac`): pipes, `&&`/`;`, redirections, and a table of common
+commands with the operands each reads or writes (`cat`, `grep`, `sort -o`, `cp`, `rm`, `sed -i`,
+`curl`, `pandoc`, …); a command it cannot follow (an interpreter running a script, `$(…)`,
+`xargs`, an unknown program) is unknown. Code it cannot model (dynamic code, an unmodelled import, an unknown call) is
+**top** — `proc:exec`, conflicting with every other step — never `pure`. A declared effect is
+**checked** against the code: whatever the inference finds that the declaration misses is added
+(an advisory `G6_PAR (declared≠code)` note says so), and a builtin is checked against its audited
+table instead. Only code the inference cannot read keeps its declaration as written, with a
+`G6_PAR (unverified)` note. A target that names a tool parameter is bound to the exact argument
+the lowering passes for it. Effects let the compiler run independent chain steps as one `flow`/`wait`
+stage; two steps whose targets have different names but may hold one value at run time run in
+parallel only after a runtime check of the actual values.
 
 **Lowering invariant (all nodes):** a node reads its `reads` (bound per §4), does its
 type-specific work, assigns each `writes[i]` to `self.<carry>`, then emits OSP flow

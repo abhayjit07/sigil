@@ -1841,3 +1841,271 @@ test "_record_items turns JSON-object strings back into records, and nothing els
     assert fn(['{"a": 1}']) == ['{"a": 1}'];          # SIGIL_RECORD_ITEMS=0
     # and the lowering wraps every list slot with it
 }
+
+test "effect-safe ILP stage lowers via flow/wait; conflicting writes stay sequential" {
+    ir_disjoint = """---
+name: test-disjoint
+description: Disjoint writes lower as a flow/wait stage.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+walker:
+  name: TestDisjointAgent
+  carries:
+    task: { type: str, role: input }
+    path_a: { type: str, produced_by: prep }
+    path_b: { type: str, produced_by: prep }
+    res_a: { type: str, produced_by: write_a }
+    res_b: { type: str, produced_by: write_b }
+nodes:
+  - id: prep
+    type: COMPUTE
+    owner: code
+    reads: [task]
+    writes: [path_a, path_b]
+  - id: write_a
+    type: ACT
+    owner: code
+    tool: write_file
+    reads: [path_a, task]
+    writes: [res_a]
+  - id: write_b
+    type: ACT
+    owner: code
+    tool: write_file
+    reads: [path_b, task]
+    writes: [res_b]
+  - id: done
+    type: RETURN
+    owner: code
+    reads: [res_a, res_b]
+    writes: []
+edges:
+  - { from: prep, to: write_a }
+  - { from: write_a, to: write_b }
+  - { from: write_b, to: done }
+tools:
+  prep_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [prep]
+    body: "return 'out.txt'"
+  write_file:
+    serves: [write_a, write_b]
+""";
+    src1 = transpile_ir(ir_disjoint, "test_disjoint");
+    # each step's FULL sequential body runs as a walker method on the flow pool
+    assert "    def _stg_write_a() {" in src1, src1;
+    assert "    def _stg_write_b() {" in src1, src1;
+    assert "if _k == 0 { _ilp_futs.append(flow self._stg_write_a()); }" in src1, src1;
+    assert "elif _k == 1 { _ilp_futs.append(flow self._stg_write_b()); }" in src1, src1;
+    # the guard's sequential path runs the same methods, one by one
+    assert "elif _k == 1 { self._stg_write_b(); }" in src1, src1;
+    assert "self._stage_done[\"write_b\"] = True;" in src1, src1;
+    assert "if not self._stage_done.get(\"write_b\", False) { self._stg_write_b(); }" in src1, src1;
+    # the destination is the SEQUENTIAL binding (review finding 2: the first cut
+    # bound every stage member to artifact.out) …
+    assert "artifact.out" not in src1, src1;
+    # … and the runtime alias guard compares exactly those destinations: both
+    # resolve through _outname, so a task naming one file serializes the stage
+    assert "_ilp_distinct([[\"fs\", _outname(self.task, \"res_a.out\"), _outname(self.task, \"res_b.out\")]])" in src1, src1;
+    # aliased targets CONFLICT: the guard's sequential path keeps the authored
+    # order even under SIGIL_ILP_SHUFFLE (only the parallel launch is shuffled)
+    assert "for _k in [0, 1] {" in src1, src1;
+    assert src1.count("_ilp_order([") == 1, src1;
+    assert _jac_check_ok(src1, "test_disjoint");
+
+    # Both steps read `path_a`, but the lowering never passes it as the path: the
+    # destinations are _outname(…"res_a.out") / _outname(…"res_b.out"). Until
+    # 2026-12-07 the analysis bound `path` to the first read by position, saw
+    # fs:write(path_a) twice, and kept this sequential (the hipaa false conflict).
+    # It now reads the lowering's own arguments: a guarded stage.
+    ir_shared_read = ir_disjoint.replace("path_b", "path_a");
+    src2 = transpile_ir(ir_shared_read, "test_shared_read");
+    assert "_ilp_distinct([[\"fs\", _outname(self.task, \"res_a.out\"), _outname(self.task, \"res_b.out\")]])" in src2, src2;
+    assert _jac_check_ok(src2, "test_shared_read");
+
+    # a REAL conflict: two code steps whose bodies write one literal file
+    ir_conflict = """---
+name: test-conflict
+description: Two steps rewrite one file; they stay sequential.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+walker:
+  name: TestConflictAgent
+  carries:
+    task: { type: str, role: input }
+    res_a: { type: str, produced_by: save_a }
+    res_b: { type: str, produced_by: save_b }
+nodes:
+  - { id: save_a, type: COMPUTE, owner: code, reads: [task], writes: [res_a] }
+  - { id: save_b, type: COMPUTE, owner: code, reads: [task], writes: [res_b] }
+  - { id: done, type: RETURN, owner: code, reads: [res_a, res_b], writes: [] }
+edges:
+  - { from: save_a, to: save_b }
+  - { from: save_b, to: done }
+tools:
+  save_a_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [save_a]
+    body: "open('ledger.json', 'w').write(task)\nreturn 'a'"
+  save_b_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [save_b]
+    body: "open('ledger.json', 'w').write(task)\nreturn 'b'"
+""";
+    src3 = transpile_ir(ir_conflict, "test_conflict");
+    assert "_ilp_futs" not in src3, src3;
+    assert "_stage_done" not in src3, src3;
+    assert "def _stg_" not in src3, src3;
+}
+
+test "the effect analysis sees the lowering's argument bindings; the dry pass leaks nothing" {
+    ir = """---
+name: test-bind
+description: Two writes of one text to two deliverables.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+walker:
+  name: TestBindAgent
+  carries:
+    task: { type: str, role: input }
+    answer_md: { type: str, produced_by: draft }
+    review_file: { type: str, produced_by: emit_review }
+    technical_file: { type: str, produced_by: emit_technical }
+nodes:
+  - { id: draft, type: COMPUTE, owner: code, reads: [task], writes: [answer_md] }
+  - { id: emit_review, type: ACT, owner: code, tool: write_file, surface: artifact, reads: [answer_md], writes: [review_file] }
+  - { id: emit_technical, type: ACT, owner: code, tool: write_file, surface: artifact, reads: [answer_md], writes: [technical_file] }
+  - { id: done, type: RETURN, owner: code, reads: [review_file, technical_file], writes: [] }
+edges:
+  - { from: draft, to: emit_review }
+  - { from: emit_review, to: emit_technical }
+  - { from: emit_technical, to: done }
+tools:
+  draft_fn:
+    sig: "(task: str) -> str"
+    surface: COMPUTE
+    serves: [draft]
+    body: "return task.upper()"
+  write_file:
+    surface: ACT·artifact
+    serves: [emit_review, emit_technical]
+""";
+    src = transpile_ir(ir, "test_bind");
+    assert "_ilp_distinct([[\"fs\", _outname(self.task, \"review_file.out\"), _outname(self.task, \"technical_file.out\")]])" in src, src;
+    assert "flow self._stg_emit_review()" in src, src;
+    assert _jac_check_ok(src, "test_bind");
+    # without a declared write_file tool the lowering writes BOTH through
+    # _write_artifact to answer_md.out — one file, a real conflict: sequential
+    src_nt = transpile_ir(ir.replace("  write_file:\n    surface: ACT·artifact\n    serves: [emit_review, emit_technical]\n", ""), "test_bind_nt");
+    assert "_ilp_futs" not in src_nt, src_nt;
+    # the dry binding pass is invisible: the sequential lowering is unchanged by it
+    os.environ["SIGIL_ILP"] = "0";
+    try { seq1 = transpile_ir(ir, "test_bind"); } finally { os.environ.pop("SIGIL_ILP", None); }
+    _lowering_bindings(_load_ir(ir));
+    os.environ["SIGIL_ILP"] = "0";
+    try { seq2 = transpile_ir(ir, "test_bind"); } finally { os.environ.pop("SIGIL_ILP", None); }
+    assert seq1 == seq2;
+}
+
+def _jac_check_ok(src: str, name: str) -> bool {
+    import os;
+    import subprocess;
+    import tempfile;
+    d = tempfile.mkdtemp(prefix="sigil_ilp_");
+    p = os.path.join(d, name + ".jac");
+    with open(p, "w") as f { f.write(src); }
+    r = subprocess.run([os.environ.get("SIGIL_JAC") or "jac", "check", p], capture_output=True, text=True, timeout=300);
+    out = str(r.stdout) + str(r.stderr);
+    if ("error[" in out) or (r.returncode != 0) { print(out[-3000:]); return False; }
+    return True;
+}
+
+glob _ILP_MODELS_IR: str = """---
+name: test-ilp-models
+description: Two independent model steps.
+---
+agir_version: 0.1
+standalone: true
+shape: pipeline
+types: {}
+walker:
+  name: TestIlpModelsAgent
+  carries:
+    task: { type: str, role: input }
+    summary: { type: str, produced_by: summarize }
+    title: { type: str, produced_by: make_title }
+    tags: { type: list[str], produced_by: make_tags }
+nodes:
+  - id: summarize
+    type: GENERATE
+    owner: model
+    reads: [task]
+    writes: [summary]
+  - id: make_title
+    type: GENERATE
+    owner: model
+    reads: [task]
+    writes: [title]
+  - id: make_tags
+    type: EXTRACT
+    owner: model
+    reads: [task]
+    writes: [tags]
+  - id: done
+    type: RETURN
+    owner: code
+    reads: [summary, title, tags]
+    writes: []
+edges:
+  - { from: summarize, to: make_title }
+  - { from: make_title, to: make_tags }
+  - { from: make_tags, to: done }
+""";
+
+test "a model-step stage keeps every per-step lowering inside its _stg_ method" {
+    src = transpile_ir(_ILP_MODELS_IR, "test_ilp_models");
+    assert "for _k in _ilp_order([0, 1, 2]) {" in src, src;
+    assert "elif _k == 2 { _ilp_futs.append(flow self._stg_make_tags()); }" in src, src;
+    meth = src[src.index("    def _stg_summarize() {"):];
+    meth = meth[:meth.index("\n    }\n")];
+    # the first cut stored `str(wait f)` raw: no fence strip, no empty retry, no trace
+    assert "_strip_fences(" in meth, meth;
+    assert "_nothink_push()" in meth, meth;
+    assert "_tui_llm_out(self.summary)" in meth, meth;
+    tmeth = src[src.index("    def _stg_make_tags() {"):];
+    tmeth = tmeth[:tmeth.index("\n    }\n")];
+    assert "_clean_strlist(" in tmeth, tmeth;      # list cleanup survives too
+    # pure model steps: no alias guard needed
+    assert "if _ilp_distinct(" not in src, src;
+    assert _jac_check_ok(src, "test_ilp_models");
+}
+
+test "SIGIL_ILP=0 lowers the same IR sequentially (the benchmark baseline)" {
+    import os;
+    prev = os.environ.get("SIGIL_ILP");
+    os.environ["SIGIL_ILP"] = "0";
+    try { src = transpile_ir(_ILP_MODELS_IR, "test_ilp_off"); }
+    finally { if prev is None { os.environ.pop("SIGIL_ILP", None); } else { os.environ["SIGIL_ILP"] = prev; } }
+    assert "_stage_done" not in src, src;
+    assert "def _stg_" not in src, src;
+    assert "#__ILP_" not in src, src;
+    assert "self.summary = str(_strip_fences(" in src, src;
+}
+
+test "a step that overwrites a carry its neighbour reads is never staged (WAR)" {
+    ir = _ILP_MODELS_IR.replace("    reads: [task]\n    writes: [title]", "    reads: [summary]\n    writes: [title]").replace(
+        "  - id: make_tags\n    type: EXTRACT\n    owner: model\n    reads: [task]\n    writes: [tags]",
+        "  - id: make_tags\n    type: EXTRACT\n    owner: model\n    reads: [task]\n    writes: [summary]");
+    src = transpile_ir(ir, "test_ilp_war");
+    # make_title reads summary, make_tags rewrites it: they must not share a stage
+    assert "self._stg_make_title, self._stg_make_tags" not in src, src;
+}
